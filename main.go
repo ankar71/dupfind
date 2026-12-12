@@ -2,8 +2,9 @@
 // modifying them. The planned pipeline filters by size, then by a SHA-256 prefix
 // hash, and finally by a full hash before reporting duplicates and space estimates.
 //
-// This development version implements help only. All other invocations fail
-// explicitly; no directory traversal or file comparison is performed yet.
+// This development version implements command-line parsing and help. Valid
+// directory arguments still fail explicitly; root validation, directory traversal,
+// and file comparison are not implemented yet.
 package main
 
 import "os"
