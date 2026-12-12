@@ -2,101 +2,165 @@
 
 ## 1. Project overview
 
-1.1. DupFind is a standalone Linux command-line utility written in Go that identifies duplicate files within a supplied directory tree.
-1.2. Version 0.1 reports duplicates and potentially recoverable space; it does not perform cleanup.
+1.1. DupFind is a standalone Linux command-line utility written in Go that identifies duplicate regular files within a supplied directory tree.
+
+1.2. Version 0.1 reports duplicates and estimates potentially recoverable space; it does not perform cleanup.
 
 ## 2. Functional requirements
 
-2.1. Accept a directory as a command-line argument and recursively scan its subdirectories.
-2.2. Identify files with identical contents regardless of filename or location within the scanned tree. Equal sizes or filenames alone do not establish duplication.
-2.3. Group duplicates by content. Each reported group must contain at least two distinct underlying files.
-2.4. Report full absolute paths and file sizes for the duplicate files. Whether every hard-link alias is displayed remains open (10.3).
-2.5. Calculate potentially recoverable space by counting only redundant copies, retaining one distinct underlying file per group. The size metric and reclaimability assumptions remain open (10.2).
-2.6. Never modify, move, or delete scanned files.
-2.7. Do not follow symbolic links to files or directories.
-2.8. Treat hard links to the same underlying file as one copy for duplicate detection and space accounting. Underlying-file identity must distinguish files on different devices.
-2.9. Handle inaccessible entries gracefully and continue scanning accessible portions of the tree where possible.
+2.1. Accept one directory argument and recursively scan its subdirectories, including hidden entries and mounted filesystems.
+
+2.2. Compare contents regardless of filename using exactly these stages, after deduplicating hard-link identities:
+- Group by logical size; eliminate groups with only one distinct underlying file.
+- Hash the first 16 KiB (16,384 bytes) of each remaining file with SHA-256, or its entire contents if smaller. Eliminate singleton `(size, partial hash)` groups.
+- For files larger than 16 KiB in surviving groups, calculate full-file SHA-256. For files of 16 KiB or less, reuse the already complete hash without hashing again.
+Matching logical sizes and full SHA-256 hashes are sufficient evidence of duplication. No byte-by-byte verification is performed.
+
+2.3. Report groups containing at least two distinct underlying files with matching sizes and full hashes.
+
+2.4. Report every discovered absolute path in each group, grouping hard-link aliases under one underlying file. For each underlying file report logical bytes (`st_size`) and allocated bytes (`st_blocks * 512`); do not substitute the filesystem block size for 512.
+
+2.5. Report logical and allocated recoverable estimates per group and overall, using 5.3. Count each underlying file once, retain one, and account for differing allocations among equal-content files. All sizes and totals are integer bytes.
+
+2.6. Never write to, modify, move, or delete scanned files. Ordinary filesystem-managed access-time updates from reads are permitted (10.10).
+
+2.7. Never follow symbolic links. Reject a root path containing a symbolic-link component; skip symlink entries beneath the root.
+
+2.8. Identify hard links by `(device, inode)`. Record all discovered aliases and the link count; aliases are not independent copies.
+
+2.9. Report inaccessible entries and continue through accessible portions where possible. Exclude files whose required metadata or contents cannot be validated.
 
 ## 3. Non-functional requirements
 
-3.1. Use only the Go standard library; require no third-party libraries or external helper programs at runtime.
-3.2. Operate entirely offline, without network services or network requests by the application.
-3.3. Provide a standalone executable for Linux. Supported Go versions, Linux versions, and architectures remain open (10.9).
-3.4. Preserve correctness independently of filenames and traversal order. Performance targets and resource limits remain open (10.9).
+3.1. Use only the Go standard library, with no external runtime helpers or third-party dependencies.
+
+3.2. Make no application network requests and require no network service. Traversing a user-mounted network filesystem is permitted; its I/O is managed by the operating system.
+
+3.3. Target Linux amd64 and arm64 with Go 1.24 or newer. Use standard-library Linux interfaces and require no elevated privileges.
+
+3.4. Use sequential scanning/hashing and bounded streaming buffers, never loading entire file contents into memory. Metadata may grow with the number of discovered files and paths. No fixed throughput target or maximum tree size is imposed for v0.1; results must not depend on traversal order for an unchanged tree. Detect numeric overflow in totals and report failure rather than wrapping values.
 
 ## 4. Command-line interface
 
-4.1. The required invocation is `dupfind <directory>`.
-4.2. The directory argument selects the root of the recursive scan; reported paths must be absolute even when the argument is relative.
-4.3. Missing or invalid arguments must produce a clear diagnostic. Optional flags, help/version behavior, extra-argument handling, and exit codes remain open (10.5).
+4.1. Invocation: `dupfind [--] <directory>`. Accept exactly one positional argument; `--` permits directory names beginning with a hyphen.
+
+4.2. Accept absolute or relative paths and report absolute paths. Resolve relative paths against the working directory. Check root components for symlinks before lexical normalization can hide a component such as `link/..`.
+
+4.3. Support `-h` and `--help` as sole arguments, printing usage to stdout and exiting 0. Reject unknown flags, missing arguments, and extra arguments with a diagnostic and usage on stderr. No other flags are provided.
+
+4.4. Exit 0 for a complete scan, whether duplicates exist or not; exit 1 for an incomplete scan or operational failure; exit 2 for invalid CLI syntax or an invalid root (missing, non-directory, or containing a symlink). An existing but inaccessible root is an operational failure. Duplicate findings alone do not signal failure.
 
 ## 5. Expected output with an example
 
-5.1. Output must make group membership, paths, file sizes, and potentially recoverable space clear.
-5.2. The following illustrates required information, not a finalized output format. Assume four distinct underlying files, no hard-link aliases, and logical-byte accounting with one copy retained per group:
+5.1. Write a deterministic plain-text report to stdout and diagnostics to stderr. Quote paths with Go `strconv.Quote`, including in diagnostics, so embedded control characters do not create misleading report lines. Sort aliases by raw path bytes, underlying files by their first alias, and groups by their first file's first alias. Number groups from 1. Mark the retained file; label additional aliases `Hard link:`.
+
+5.2. Use the following layout. This example has three independent files with identical 8192-byte contents, different allocations, and no external hard links:
 
 ```text
-Duplicate group 1 — 2 copies, 4096 bytes each
-  /data/photos/original.jpg
-  /data/backup/renamed.jpg
-  Potentially recoverable: 4096 bytes
+Duplicate group 1 — 3 copies
+  File: "/data/a.bin" [retain]
+    Logical: 8192 bytes; allocated: 8192 bytes
+  File: "/data/b.bin"
+    Logical: 8192 bytes; allocated: 4096 bytes
+  File: "/data/c.bin"
+    Logical: 8192 bytes; allocated: 8192 bytes
+  Potentially recoverable: logical 16384 bytes; allocated 12288 bytes
 
-Duplicate group 2 — 2 copies, 1024 bytes each
-  /data/notes.txt
-  /data/archive/notes-copy.txt
-  Potentially recoverable: 1024 bytes
-
-Total potentially recoverable: 5120 bytes
+Total potentially recoverable: logical 16384 bytes; allocated 12288 bytes
+Allocated estimates may differ from actual freed space.
+Scan complete.
 ```
 
-5.3. Under the illustrative logical-byte model, a group with `n` distinct underlying files of size `s` contributes `(n - 1) * s`; total space is the sum across groups. This model is pending resolution of 10.2.
-5.4. Output ordering, size units, escaping of unusual filenames, no-duplicate output, and output streams remain open (10.4).
+5.3. Select the first sorted underlying file as the retained copy. For each other file, include its logical and allocated bytes in recoverable totals only if its observed link count equals its number of discovered aliases. This assumes removal of every discovered alias of each counted redundant file. If the link count exceeds discovered aliases, label the file `[external or unobserved hard links; excluded from estimates]`; still report it as a duplicate. With no such exclusions, logical savings are `(n - 1) * size`; allocated savings are the sum of allocated bytes of the redundant files, not a multiple of any single file's allocation. Sum group estimates for overall totals.
+
+5.4. Use decimal integer bytes throughout, with no automatic unit conversion. Separate groups with a blank line. With no groups, print `No duplicate files found.` followed by the totals, allocated-estimate caveat, and completion line. For a partial scan replace `Scan complete.` with `Scan incomplete; results cover successfully validated files only.` A fatal error before a report can be produced requires only a stderr diagnostic.
 
 ## 6. Error handling
 
-6.1. Report an inaccessible root directory or an argument that is not a directory with a clear diagnostic.
-6.2. Report inaccessible files and subdirectories without crashing; continue processing other accessible entries where possible.
-6.3. Do not claim that unreadable or incompletely compared files are confirmed duplicates. Indicate when errors make the scan incomplete.
-6.4. Handling of files that disappear or change during scanning, including retries and result validity, remains open (10.6).
-6.5. Exact diagnostic format and the distinction between fatal errors and partial-success exit statuses remain open (10.5).
+6.1. Diagnose an invalid or inaccessible root with its quoted path and reason, using the exit statuses in 4.4.
+
+6.2. Diagnose per-entry metadata, directory-read, open, and read failures with the quoted path, failed operation, and reason. Continue elsewhere; any such failure makes the scan incomplete.
+
+6.3. Exclude unreadable or incompletely hashed files from confirmed groups and totals. Recompute groups after exclusions; groups reduced to one underlying file disappear. Missing or invalid allocation metadata is an error, not zero allocated bytes.
+
+6.4. Compare device, inode, type, logical size, nanosecond modification/change times, link count, and allocation metadata against discovery metadata before and after each hashing stage and before reporting candidates. Revalidate reported alias identities. On detected changes or disappearance, exclude the affected underlying file, diagnose it, and mark the scan incomplete. Do not retry. This is best-effort consistency, not a snapshot guarantee.
+
+6.5. Prevent symlink traversal during actual directory and file opens, including replacement races, using standard-library Linux descriptor-relative/no-follow operations. Verify opened objects are the expected regular files before reading; do not block reading a replacement FIFO. A detected unsafe replacement is a scan error. Unexpected directory cycles are skipped with a diagnostic and incomplete status.
 
 ## 7. Edge cases
 
-7.1. Empty directory trees and trees containing no duplicates must complete without reporting duplicate groups.
-7.2. Different filenames with identical contents belong together; identical filenames with different contents do not. Same-size files with different contents must not be grouped together.
-7.3. Multiple hard-link paths to one underlying file alone must not form a duplicate group or increase the recoverable-space estimate.
-7.4. Symbolic links, including dangling links and directory cycles, must not be followed. Root-path symlink handling remains open (10.7).
-7.5. Empty files, sparse files, special files, mount boundaries, unusual filenames, and concurrently changing files require explicit policies as recorded in section 10.
+7.1. Empty trees and trees without duplicates produce no groups and zero totals.
+
+7.2. Same filenames or sizes alone do not imply duplication. Same-size files with equal first 16 KiB but different full hashes must not be grouped together. SHA-256 collision risk is explicitly accepted.
+
+7.3. Hard links alone produce no duplicate group. External or unobserved aliases affect estimates as specified in 5.3, even when discovered copies are otherwise identical.
+
+7.4. Skip symlinks, dangling links, and symlink cycles without treating their presence as errors. Reject symlinks in the root path. Skip non-regular entries such as FIFOs, sockets, and devices without reading them or treating their presence as errors.
+
+7.5. Include zero-length files as duplicates when distinct underlying files exist, even if savings are zero. Read sparse files by their logical contents, including zero-filled holes; report their actual allocation separately. Cross mount points; track visited directory identities to avoid cycles. Escape unusual filenames as specified in 5.1.
 
 ## 8. Acceptance criteria
 
-8.1. Given equal-content files in different nested directories with different names, a scan reports them in the same group with correct absolute paths and sizes (2.1–2.4).
-8.2. Given same-name or same-size files with different contents, a scan does not group them as duplicates (2.2).
-8.3. Given two hard links to one file and an independent identical copy, a scan counts two distinct copies, not three. Hard links alone yield no duplicate group (2.8).
-8.4. Given file symlinks, directory symlinks, dangling symlinks, and symlink cycles beneath the root, a scan does not follow them (2.7).
-8.5. Given inaccessible entries under an otherwise accessible root, a scan reports errors, processes remaining accessible entries, and indicates incomplete results. Run this check under an account that actually lacks access (2.9, 6.2–6.3).
-8.6. Given known duplicate groups, the recoverable-space total counts each distinct redundant copy once and matches the metric selected in 10.2. Under the illustrative logical model, the example in section 5 totals 5120 bytes (2.5).
-8.7. Scanning leaves file contents, names, locations, and hard-link relationships unchanged and performs no writes to scanned files (2.6). Access-time semantics remain open (10.10).
-8.8. Empty trees and trees without duplicates produce no duplicate groups; invalid root arguments produce diagnostics (6.1, 7.1).
-8.9. The executable runs without application network access or external runtime helpers, and its dependencies are limited to the Go standard library (3.1–3.2).
-8.10. Tests for unresolved policies must use the decisions recorded in section 10 once approved; this specification does not silently select those policies.
+8.1. Equal-content files with different names in nested directories form one group with absolute paths and correct logical and allocated bytes.
+
+8.2. Same-name and same-size fixtures with different full hashes are not grouped together. Large files with matching prefixes but different tails are separated after full hashing.
+
+8.3. Two hard links plus one independent identical file count as two copies, displaying all three paths. Hard links alone produce no group. Repeat across devices to verify inode numbers alone do not establish identity.
+
+8.4. File/directory symlinks and dangling links are skipped, symlink root components are rejected, and replacement-race checks prevent traversal. FIFOs and devices are not read and do not hang scans.
+
+8.5. Under an account lacking access to selected entries, the scan diagnoses failures, continues accessible work, marks results incomplete, and exits 1.
+
+8.6. Verify different allocations within one group, zero-allocation sparse files where supported, external hard links, and deterministic retained-copy selection. The example totals are logical 16384 and allocated 12288 bytes. No underlying file or alias is double-counted.
+
+8.7. Scanning performs no writes to scanned files and preserves contents, names, locations, and hard-link relationships. Filesystem-managed access-time changes do not violate this criterion.
+
+8.8. Empty trees and no-duplicate trees yield zero totals and exit 0. Verify help, `--`, invalid arguments/root paths, and stderr/stdout separation against section 4.
+
+8.9. Build with only standard-library dependencies; run without application network access or external helper programs.
+
+8.10. Verify the hashing stages with files of 0, 16383, 16384, and 16385 bytes: size singletons are not hashed; candidates at or below 16384 bytes are hashed once; larger partial-hash singletons receive no full hash; only surviving larger candidates receive full hashing.
+
+8.11. Detectable mutations and disappearing files are excluded without retries, leaving only validated groups and incomplete status. Verify deterministic ordering, quoted unusual filenames, all byte units, and overflow failure behavior.
 
 ## 9. Features excluded from version 0.1
 
 9.1. Automatic or interactive deletion, moving, modification, or replacement of duplicates with links.
-9.2. Detection of merely similar content, including perceptually similar images or text.
-9.3. Network services, cloud integrations, and third-party dependencies.
-9.4. Following symbolic links or counting hard-link aliases as independent copies.
 
-## 10. Open questions and design decisions
+9.2. Similarity or perceptual matching.
 
-10.1. **Comparison strategy:** Which size filtering, hashing, and final comparison approach should establish content equality? Is byte-for-byte verification required after hash matches? Hash collisions must not silently redefine identical contents.
-10.2. **Space accounting:** Does “disk space” mean logical file bytes or allocated filesystem blocks? How should sparse files, compression, shared extents, and hard links outside the scanned tree affect estimates? An estimate must not imply guaranteed reclaimed physical space. If allocated sizes differ, which retained copy determines savings?
-10.3. **Hard-link presentation:** Show every alias or one representative absolute path per underlying file? If one, how is it selected?
-10.4. **Report format:** What text layout, ordering, units, totals, path escaping, stdout/stderr separation, and no-duplicate message are desired? Is machine-readable output in scope?
-10.5. **CLI contract:** Which flags, help/version options, argument-count rules, and exit codes are required? Should finding duplicates affect exit status? How should partial scans be distinguished from complete scans?
-10.6. **Concurrent changes:** Skip, retry, or fail when files change or disappear during scanning? What consistency guarantee is expected without a filesystem snapshot?
-10.7. **Traversal scope:** Should a root argument that is itself a symlink, or contains a symlink path component, be rejected? Should scanning cross mount points? How should special files such as devices, sockets, and FIFOs be handled safely?
-10.8. **Empty files:** Should zero-length files be reported as duplicate groups even when their logical recoverable size is zero?
-10.9. **Compatibility and scale:** Which Go/Linux versions and architectures are supported? What file counts, file sizes, memory limits, concurrency limits, and performance targets apply?
-10.10. **Read-only semantics:** Does the prohibition on modifying files also require preventing filesystem-managed access-time updates caused by reads, or does it prohibit application writes only?
+9.3. Application network services, cloud integrations, and third-party dependencies.
+
+9.4. Following symlinks or counting hard-link aliases as independent copies.
+
+9.5. Byte-by-byte verification after hashing; it may become an optional feature later.
+
+9.6. Automatic magnitude-based units such as kB, MB, or GB.
+
+9.7. JSON output, progress displays, version flags, multiple roots, filtering flags, mount-boundary options, and configurable retained-copy selection.
+
+9.8. Parallel hashing, persistent caches, filesystem snapshots, mutation retries, privileged access-time suppression, shared-extent analysis, and guaranteed physical-space reclamation.
+
+## 10. Resolved decisions and remaining ambiguities
+
+10.1. **Comparison strategy — user decision:** Size filtering, 16 KiB SHA-256 prefix filtering, and full SHA-256 for surviving larger candidates are mandatory. Small-file hashes are reused. Size plus full hash suffices; byte comparison is excluded. This reduces I/O while explicitly accepting hash collision risk instead of the stronger, more expensive byte-comparison alternative. Full hashing of larger files covers the entire file, including its prefix.
+
+10.2. **Space accounting — user decision and resolved policy:** Report both logical and allocated bytes, including both recoverable estimates. Use Linux `st_blocks * 512` for per-file allocation. Retain the lexicographically first file rather than choosing by allocation: this is stable and easy to explain, though it does not maximize savings. Known external/unobserved hard links exclude a redundant file from both estimates because removing discovered aliases cannot reclaim it; assuming every discovered file is reclaimable would overstate savings. Retention and estimates are hypothetical, never cleanup instructions executed by the tool.
+
+10.3. **Hard-link presentation:** Show every discovered alias, sorted under one underlying file. This gives users complete paths while preventing double-counting; a representative-only display would conceal aliases needed to reclaim space.
+
+10.4. **Report format:** Use deterministic text, quoted paths, stdout reports, and stderr diagnostics. The user requires integer bytes, so magnitude-based units are excluded. Explicit no-duplicate and incomplete messages distinguish successful empty results from partial scans. JSON is deferred to keep v0.1 small.
+
+10.5. **CLI contract:** One root, help, and `--` follow familiar Unix conventions. Status 0 means successful completion rather than absence of duplicates; statuses 1 and 2 distinguish operational failures from input errors. A grep-style finding-dependent status was considered but would conflate findings with scan success for this reporting utility.
+
+10.6. **Concurrent changes:** Validate metadata and opened identities, skip detected changes, and do not retry. Retrying adds complexity and can loop on active files; snapshots would provide stronger consistency but exceed v0.1. Changes that evade metadata checks or occur after validation remain possible. Reports describe observed state, not an atomic filesystem snapshot.
+
+10.7. **Traversal:** Include hidden entries and cross mounts to honor recursive directory scanning without hidden exceptions. Reject root-path symlinks and enforce no-follow opens; resolving the root symlink would weaken the user's prohibition. Skip special files because they are not ordinary stored content and may block or have side effects. Track directory identities to terminate unusual mount cycles. Mounted remote storage is allowed without application networking; restricting to local filesystem types would add surprising scope rules.
+
+10.8. **Empty files:** Include them because their contents are identical; zero savings are still valid. Excluding them would create an undocumented exception to duplicate detection.
+
+10.9. **Compatibility and scale:** Go 1.24+ and Linux amd64/arm64 define the initial target. Sequential streaming keeps memory and I/O behavior simple; metadata is held in memory. Parallelism and disk-backed indexing are deferred until measured needs justify them. No arbitrary performance threshold blocks initial implementation.
+
+10.10. **Read-only semantics:** Prohibit application writes, while allowing normal kernel access-time updates. Requiring suppression could demand privileges or fail on some filesystems; no access-time restoration is attempted because that itself writes metadata.
+
+10.11. **Allocated-space ambiguity and limits:** The new dual-size requirement raises questions that generic allocation metadata cannot fully answer: compressed/shared/reflink extents, snapshots, delayed allocation, filesystem metadata overhead, and open file descriptors can change or delay actual reclaimed space. Adopt the explicit nominal estimate in 5.3 and always print the caveat in 5.2. Do not infer unique physical ownership from block counts or promise actual freed bytes. Accurate physical reclamation remains filesystem-dependent and outside v0.1; no unresolved policy prevents implementation.
