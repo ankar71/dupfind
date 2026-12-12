@@ -70,6 +70,12 @@ agentic software development and Go programming.
 - Do not discard existing changes.
 - Do not push to remote repositories.
 - Do not modify Git configuration.
+- Follow the Conventional Commits specification.
+- Use concise commit messages in English.
+- Stage only files relevant to the current assignment.
+- Never commit generated binaries or temporary files.
+- Verify repository status after committing.
+- Report the commit hash and commit message
 
 ## 7. Educational objectives
 
