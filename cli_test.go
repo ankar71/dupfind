@@ -28,7 +28,8 @@ func TestRunHelp(t *testing.T) {
 }
 
 // TestArgumentGrammar checks parsing and orchestration together so syntax errors
-// cannot accidentally reach the development placeholder or the report stream.
+// cannot accidentally reach root validation or the report stream. Valid syntax
+// is checked independently of filesystem existence; root tests cover orchestration.
 func TestArgumentGrammar(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -58,7 +59,7 @@ func TestArgumentGrammar(t *testing.T) {
 		{"hyphen after separator", []string{"--", "-"}, "-", 1},
 		{"unmodified components", []string{"link/../directory/"}, "link/../directory/", 1},
 		{"unusual directory", []string{"a\n\"\\b"}, "a\n\"\\b", 1},
-		// Empty strings are positional arguments; root validity is deferred.
+		// Empty strings pass syntax parsing; root validation rejects them.
 		{"empty directory", []string{""}, "", 1},
 	}
 	for _, tt := range tests {
@@ -67,6 +68,9 @@ func TestArgumentGrammar(t *testing.T) {
 			if directory != tt.directory || help || (err != nil) != (tt.status == 2) {
 				t.Fatalf("parseArgs(%q) = (%q, %t, %v)", tt.args, directory, help, err)
 			}
+			if tt.status != 2 {
+				return
+			}
 			var stdout, stderr bytes.Buffer
 			if status := run(tt.args, &stdout, &stderr); status != tt.status {
 				t.Fatalf("status = %d, want %d", status, tt.status)
@@ -74,10 +78,7 @@ func TestArgumentGrammar(t *testing.T) {
 			if stdout.Len() != 0 {
 				t.Errorf("unexpected stdout: %q", stdout.String())
 			}
-			want := "dupfind: development build: scanning is not implemented yet\n"
-			if tt.status == 2 {
-				want = "dupfind: " + err.Error() + "\n" + usage
-			}
+			want := "dupfind: " + err.Error() + "\n" + usage
 			if stderr.String() != want {
 				t.Errorf("stderr = %q, want %q", stderr.String(), want)
 			}

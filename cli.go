@@ -45,14 +45,16 @@ func parseArgs(args []string) (directory string, help bool, err error) {
 
 // run handles arguments excluding the executable name and returns an exit status.
 // Help writes usage to stdout and returns 0; syntax errors write a diagnostic and
-// usage to stderr and return 2. Valid directory arguments receive a development
-// diagnostic and status 1 until root validation and scanning are implemented.
+// usage to stderr and return 2. Invalid roots return 2 without usage; inaccessible
+// roots return 1. Accessible roots receive a development diagnostic and status 1
+// until scanning is implemented.
 // Output failures also return 1, including failures while reporting syntax errors.
 //
-// The caller owns both writers; run never closes them. It does not access the
-// filesystem or exit the process, allowing tests to supply in-memory writers.
+// The caller owns both writers; run never closes them. Root validation opens and
+// closes filesystem descriptors, but performs no writes or traversal. run never
+// exits the process, allowing tests to supply in-memory writers.
 func run(args []string, stdout, stderr io.Writer) int {
-	_, help, err := parseArgs(args)
+	directory, help, err := parseArgs(args)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n%s", err, usage); writeErr != nil {
 			return 1
@@ -70,6 +72,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	root, _, err := openRoot(directory)
+	if err != nil {
+		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n", err); writeErr != nil {
+			return 1
+		}
+		if invalidRoot(err) {
+			return 2
+		}
+		return 1
+	}
+	if err := closeFile(root); err != nil {
+		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n", err); writeErr != nil {
+			return 1
+		}
+		return 1
+	}
 	if _, err := io.WriteString(stderr, "dupfind: development build: scanning is not implemented yet\n"); err != nil {
 		return 1
 	}
