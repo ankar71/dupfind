@@ -12,12 +12,9 @@ agentic software development and Go programming.
 
 - SPEC.md defines the approved product requirements.
 - Read SPEC.md before implementing functionality.
-- Follow the current assignment in the tasks directory
-  when explicitly instructed to execute it.
-- Do not execute previous or future assignments
-  automatically.
-- Report inconsistencies between requirements and
-  assignments before proceeding with affected work.
+- Follow the current assignment in the tasks directory when explicitly instructed to execute it.
+- Do not execute previous or future assignments automatically.
+- Report inconsistencies between requirements and assignments before proceeding with affected work.
 - Do not change approved requirements without permission.
 
 ## 3. Development workflow
@@ -25,15 +22,13 @@ agentic software development and Go programming.
 - Inspect the existing project before making changes.
 - Check the Git working tree for existing modifications.
 - Preserve changes made by the user.
-- Briefly explain your intended approach before
-  implementing substantial changes.
+- Briefly explain your intended approach before implementing substantial changes.
 - Work incrementally.
 - Restrict modifications to the assigned task.
 - Avoid unrelated refactoring.
 - Do not implement future features prematurely.
 - Make routine implementation decisions independently.
-- Ask for clarification when a decision significantly
-  affects architecture, safety or user-visible behaviour.
+- Ask for clarification when a decision significantly affects architecture, safety or user-visible behaviour.
 
 ## 4. Coding conventions
 
@@ -57,11 +52,24 @@ agentic software development and Go programming.
   during filesystem tests.
 - Run applicable tests after implementation.
 - Run go vet when applicable.
-- Investigate and correct failures introduced by
-  your changes.
+- Investigate and correct failures introduced by your changes.
 - Report any remaining failures or limitations.
 
-## 6. Git policy
+## 6. Defect correction policy
+
+When correcting a reproducible defect:
+
+- Create a regression test that reproduces the defect before modifying the implementation.
+- Demonstrate that the test fails for the expected reason.
+- Implement the correction.
+- Demonstrate that the regression test passes.
+- Execute the complete relevant test suite.
+- Retain the regression test permanently.
+
+If the defect cannot be reproduced, investigate and
+report the discrepancy before making speculative changes.
+
+## 7. Git policy
 
 - You may inspect Git status, history and differences.
 - Do not stage files unless explicitly instructed.
@@ -77,11 +85,12 @@ agentic software development and Go programming.
 - Verify repository status after committing.
 - Report the commit hash and commit message
 
-## 7. Educational objectives
+
+
+## 8. Educational objectives
 
 - Explain important implementation decisions.
-- Introduce relevant Go and Computer Science concepts
-  when appropriate.
+- Introduce relevant Go and Computer Science concepts when appropriate.
 - Explain unfamiliar commands and their purpose.
 - Explain significant trade-offs between alternatives.
 - Keep explanations concise and technically accurate.
