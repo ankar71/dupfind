@@ -50,3 +50,23 @@ func checkedMultiply(a, b uint64) (uint64, error) {
 	}
 	return a * b, nil
 }
+
+// fileAlias separates display paths from immutable, root-relative access data.
+type fileAlias struct {
+	absolute string
+	parents  []directoryRef
+	name     string
+}
+
+// fileRecord represents one identity. Exclusion is permanent after conflicting observations.
+type fileRecord struct {
+	metadata fileMetadata
+	aliases  []fileAlias
+	excluded bool
+}
+
+// scanResult retains discovery observations; incomplete does not imply fatal failure.
+type scanResult struct {
+	files      []*fileRecord
+	incomplete bool
+}
