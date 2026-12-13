@@ -31,11 +31,22 @@ func (e *accessError) Error() string {
 // Unwrap retains the underlying errno for errors.Is and root-status selection.
 func (e *accessError) Unwrap() error { return e.cause }
 
-// safeError quotes paths in errors returned by os.File operations; raw syscall
-// errors have no embedded path. Internal helpers never interpolate unchecked paths.
+// safeError quotes paths in errors returned by os.File operations, including
+// every branch of cleanup joins. Semicolon separators preserve all failures on
+// one diagnostic line. Rendering does not change error identity or unwrapping.
+// Raw syscall errors have no path; internal helpers never interpolate raw paths.
 func safeError(err error) string {
 	if e, ok := err.(*os.PathError); ok {
 		return e.Op + " " + strconv.Quote(e.Path) + ": " + safeError(e.Err)
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var messages []string
+		for _, cause := range joined.Unwrap() {
+			if cause != nil {
+				messages = append(messages, safeError(cause))
+			}
+		}
+		return strings.Join(messages, "; ")
 	}
 	return err.Error()
 }

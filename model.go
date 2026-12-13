@@ -63,6 +63,9 @@ type fileRecord struct {
 	metadata fileMetadata
 	aliases  []fileAlias
 	excluded bool
+	// Hash availability is explicit because an all-zero digest is a valid value.
+	partial, full       [32]byte
+	hasPartial, hasFull bool
 }
 
 // scanResult retains discovery observations; incomplete does not imply fatal failure.

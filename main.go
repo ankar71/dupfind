@@ -2,9 +2,9 @@
 // modifying them. The planned pipeline filters by size, then by a SHA-256 prefix
 // hash, and finally by a full hash before reporting duplicates and space estimates.
 //
-// This development version implements command-line parsing, help, and safe root
-// validation. Accessible roots still receive an explicit development failure;
-// directory traversal and file comparison are not implemented yet.
+// This development version provides discovery and staged hashing internally.
+// The command-line entry point still stops after safe root validation with an
+// explicit development failure; report generation and pipeline wiring remain.
 package main
 
 import "os"
