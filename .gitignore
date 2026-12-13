@@ -1,0 +1,10 @@
+# Locally built executable
+/dupfind
+
+# Go test binaries and coverage output
+*.test
+/coverage.out
+/coverage.html
+
+# Optional build output directory
+/bin/
