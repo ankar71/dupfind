@@ -1,13 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 )
 
-// usage describes the intended invocation and the current development limit.
+// usage describes the complete v0.1 argument grammar.
 const usage = `Usage: dupfind [--] <directory>
        dupfind -h | --help
 
@@ -15,8 +17,6 @@ Find duplicate regular files without modifying them.
 
 Supply exactly one directory. Use -- before a directory beginning with a hyphen.
 Use -h or --help alone to show this help.
-
-Development build: scanning is not implemented yet.
 `
 
 // parseArgs accepts one directory, optionally preceded by --, or sole-argument
@@ -46,13 +46,12 @@ func parseArgs(args []string) (directory string, help bool, err error) {
 // run handles arguments excluding the executable name and returns an exit status.
 // Help writes usage to stdout and returns 0; syntax errors write a diagnostic and
 // usage to stderr and return 2. Invalid roots return 2 without usage; inaccessible
-// roots return 1. Accessible roots receive a development diagnostic and status 1
-// until scanning is implemented.
+// roots return 1. Complete scans return 0 regardless of duplicate findings;
+// incomplete scans and operational failures return 1.
 // Output failures also return 1, including failures while reporting syntax errors.
 //
-// The caller owns both writers; run never closes them. Root validation opens and
-// closes filesystem descriptors, but performs no writes or traversal. run never
-// exits the process, allowing tests to supply in-memory writers.
+// The caller owns both writers; run never closes them. Filesystem access is read
+// only, with ordinary kernel atime updates permitted. run never exits the process.
 func run(args []string, stdout, stderr io.Writer) int {
 	directory, help, err := parseArgs(args)
 	if err != nil {
@@ -72,7 +71,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	root, _, err := openRoot(directory)
+	root, absolute, err := openRoot(directory)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n", err); writeErr != nil {
 			return 1
@@ -82,14 +81,44 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	if err := closeFile(root); err != nil {
-		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n", err); writeErr != nil {
+	diagnose := func(err error) error {
+		_, writeErr := fmt.Fprintf(stderr, "dupfind: %s\n", safeError(err))
+		return writeErr
+	}
+	r, err := collectReport(root, absolute, diagnose)
+	if err != nil {
+		if diagnose(err) != nil {
 			return 1
 		}
 		return 1
 	}
-	if _, err := io.WriteString(stderr, "dupfind: development build: scanning is not implemented yet\n"); err != nil {
+	if err := writeReport(stdout, r); err != nil {
+		if diagnose(fmt.Errorf("write report: %s", safeError(err))) != nil {
+			return 1
+		}
 		return 1
 	}
-	return 1
+	if r.incomplete {
+		return 1
+	}
+	return 0
+}
+
+// collectReport takes ownership of root and closes it before returning to the
+// output stage. Fatal failures (including cleanup and arithmetic) produce no
+// report; recoverable entry failures preserve validated groups and incomplete state.
+func collectReport(root *os.File, absolute string, diagnose func(error) error) (r report, err error) {
+	defer func() { err = errors.Join(err, closeFile(root)) }()
+	result, err := scanTree(root, absolute, diagnose)
+	if err != nil {
+		return r, err
+	}
+	if err = hashCandidates(root, &result, diagnose); err != nil {
+		return r, err
+	}
+	groups, err := validateCandidates(root, &result, diagnose)
+	if err != nil {
+		return r, err
+	}
+	return buildReport(groups, result.incomplete)
 }

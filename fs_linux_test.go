@@ -175,10 +175,10 @@ func TestRunRootValidation(t *testing.T) {
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if status := run([]string{base}, &stdout, &stderr); status != 1 {
+	if status := run([]string{base}, &stdout, &stderr); status != 0 {
 		t.Fatalf("status = %d", status)
 	}
-	if stdout.Len() != 0 || stderr.String() != "dupfind: development build: scanning is not implemented yet\n" {
+	if !strings.HasPrefix(stdout.String(), "No duplicate files found.\n") || !strings.HasSuffix(stdout.String(), "Scan complete.\n") || stderr.Len() != 0 {
 		t.Fatalf("unexpected streams: %q, %q", stdout.String(), stderr.String())
 	}
 }

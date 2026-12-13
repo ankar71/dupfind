@@ -17,8 +17,8 @@ func TestRunHelp(t *testing.T) {
 			if !strings.HasPrefix(stdout.String(), "Usage: dupfind [--] <directory>\n") {
 				t.Errorf("help lacks invocation: %q", stdout.String())
 			}
-			if !strings.Contains(stdout.String(), "scanning is not implemented yet") {
-				t.Errorf("help lacks development limitation: %q", stdout.String())
+			if strings.Contains(stdout.String(), "Development") {
+				t.Errorf("help contains stale development limitation: %q", stdout.String())
 			}
 			if stderr.Len() != 0 {
 				t.Errorf("unexpected stderr: %q", stderr.String())
