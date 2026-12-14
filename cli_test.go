@@ -64,9 +64,9 @@ func TestArgumentGrammar(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			directory, help, err := parseArgs(tt.args)
-			if directory != tt.directory || help || (err != nil) != (tt.status == 2) {
-				t.Fatalf("parseArgs(%q) = (%q, %t, %v)", tt.args, directory, help, err)
+			options, err := parseArgs(tt.args)
+			if options.directory != tt.directory || options.action != actionScan || (err != nil) != (tt.status == 2) {
+				t.Fatalf("parseArgs(%q) = (%+v, %v)", tt.args, options, err)
 			}
 			if tt.status != 2 {
 				return
@@ -88,9 +88,9 @@ func TestArgumentGrammar(t *testing.T) {
 
 func TestParseArgsHelp(t *testing.T) {
 	for _, arg := range []string{"-h", "--help"} {
-		directory, help, err := parseArgs([]string{arg})
-		if directory != "" || !help || err != nil {
-			t.Errorf("parseArgs(%q) = (%q, %t, %v)", arg, directory, help, err)
+		options, err := parseArgs([]string{arg})
+		if options.directory != "" || options.action != actionHelp || err != nil {
+			t.Errorf("parseArgs(%q) = (%+v, %v)", arg, options, err)
 		}
 	}
 }
