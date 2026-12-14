@@ -1,10 +1,6 @@
 # Changelog
 
-## 0.2.0 — Unreleased
-
-Implemented changes for the forthcoming release. Requirements are in SPEC.md;
-verification evidence and outstanding environment checks are in ACCEPTANCE.md.
-No v0.2.0 release has been created by this implementation assignment.
+## 0.2.0
 
 ### Added
 
