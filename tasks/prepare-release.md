@@ -31,8 +31,24 @@ Build a standalone Linux amd64 executable.
 - Disable CGO.
 - Use -trimpath.
 - Strip debugging information.
+- Derive the injected version from the requested Git tag already verified above,
+  preserving its exact spelling, including a leading `v`. Build the isolated
+  tagged revision with Go linker flags `-s -w -X main.version=TAG`, substituting
+  that verified tag for `TAG`. Pass the flags as one correctly quoted argument;
+  never evaluate tag text as shell code or substitute an unrelated working-tree
+  version. The development default `dev` must not enter a release artifact.
 - Verify the resulting executable.
 - Verify its help output.
+- Verify both `-v` and `--version`: each must exit 0, emit exactly `dupfind TAG`
+  followed by one newline on stdout, and emit nothing on stderr. Compare exact
+  output bytes; shell command substitution alone strips trailing newlines.
+- Repeat version verification without Git available on PATH. The executable
+  must not invoke Git or another helper at runtime.
+- Smoke-test default IEC reports and both byte options using disposable synthetic
+  fixtures. Check size fields, stream separation, and successful exit status.
+  Keep fixtures and captured outputs separate, with outputs outside the scan root.
+- Stop if injection is absent or mismatched, a verification fails, or the binary
+  reports `dev`; do not package an unverified binary.
 - Check embedded build information for unintended personal information.
 
 Create the following artifacts:
@@ -40,19 +56,22 @@ Create the following artifacts:
 - dupfind-VERSION-linux-amd64.tar.gz
 - SHA256SUMS.txt
 
-Verify the archive contents and checksum.
+Verify the archive contents and checksum. Verify that the archived executable is
+byte-for-byte identical to the validated version-injected executable.
 
 Keep generated artifacts outside the repository.
 
 ## Release notes
 
 Generate release notes based on the actual
-implementation, `SPEC.md` and `README.md`.
+implementation, `SPEC.md`, `README.md`, and `CHANGELOG.md`.
 
 Include:
 
 - Project summary
-- Supported platforms.
+- Supported platforms and explicit verification limitations.
+- The default IEC output change and `-b`/`--bytes` migration path for consumers
+  requiring v0.1.0 report text.
 - Instruct the reader to see the README file for details
 
 Do not claim unsupported functionality.

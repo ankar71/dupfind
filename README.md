@@ -11,8 +11,10 @@ Normal filesystem access-time updates may occur when files are read.
 - Compares contents regardless of filename, including empty and sparse files.
 - Groups hard-link aliases by device and inode so they count as one underlying file.
 - Reports every discovered absolute path in each duplicate group, logical and
-  allocated bytes per file, and recoverable estimates per group and overall.
-- Produces deterministic plain-text output with quoted paths and integer byte counts.
+  allocated sizes per file, and recoverable estimates per group and overall.
+- Produces deterministic plain-text output with quoted paths and IEC sizes by default;
+  `-b` or `--bytes` preserves exact integer byte reports.
+- Reports the application version with standalone `-v` or `--version`.
 - Continues through accessible portions after entry failures and marks the scan
   incomplete when required metadata or contents cannot be validated.
 
@@ -33,23 +35,44 @@ From the repository directory:
 ```sh
 go build -o dupfind .
 ./dupfind --help
+./dupfind --version
 ```
+
+Ordinary source builds report `dupfind dev`. Release builds inject the verified
+release Git tag through the Go linker, preserving its leading `v`. For example,
+when building the verified `v0.2.0` tagged revision:
+
+```sh
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=v0.2.0" -o dupfind .
+```
+
+Both version aliases then print `dupfind v0.2.0` followed by a newline without
+scanning. Git is not needed at runtime. See [CHANGELOG.md](CHANGELOG.md) for
+release changes; v0.2.0 remains unreleased until the separate release procedure.
 
 ## Basic usage
 
 ```text
-dupfind [--] <directory>
+dupfind [-b | --bytes] [--] <directory>
 dupfind -h | --help
+dupfind -v | --version
 ```
 
 Supply exactly one absolute or relative directory path. Relative paths are
 resolved against the current working directory. Use `--` before a directory
-name beginning with a hyphen; help must be used alone.
+name beginning with a hyphen. Help and version options must be used alone.
+Byte options require a directory and must precede it and any `--`; repeated
+byte aliases have the same effect as one. Options after the directory, combined
+short options, and options with values are rejected. After `--`, the directory
+is literal, even if named `-b`, `--help`, or `--version`.
 
 ```sh
 ./dupfind /path/to/data
 ./dupfind ./documents
 ./dupfind -- -archive
+./dupfind --bytes /path/to/data
+./dupfind -b -- -archive
+./dupfind --version
 ```
 
 Reports go to stdout and diagnostics go to stderr. To save them separately,
@@ -61,7 +84,7 @@ choose output paths outside the scanned tree:
 
 | Exit status | Meaning |
 | --- | --- |
-| `0` | Complete scan, whether duplicates were found or not; also successful help |
+| `0` | Complete scan, whether duplicates were found or not; also successful help or version reporting |
 | `1` | Incomplete scan or operational failure, including an inaccessible root |
 | `2` | Invalid arguments or a missing, non-directory, or symlink-containing root |
 
@@ -77,17 +100,33 @@ allocations could produce:
 ```text
 Duplicate group 1 — 3 copies
   File: "/data/a.bin" [retain]
-    Logical: 8192 bytes; allocated: 8192 bytes
+    Logical: 8 KiB; allocated: 8 KiB
   File: "/data/b.bin"
-    Logical: 8192 bytes; allocated: 4096 bytes
+    Logical: 8 KiB; allocated: 4 KiB
   File: "/data/c.bin"
-    Logical: 8192 bytes; allocated: 8192 bytes
-  Potentially recoverable: logical 16384 bytes; allocated 12288 bytes
+    Logical: 8 KiB; allocated: 8 KiB
+  Potentially recoverable: logical 16 KiB; allocated 12 KiB
 
-Total potentially recoverable: logical 16384 bytes; allocated 12288 bytes
+Total potentially recoverable: logical 16 KiB; allocated 12 KiB
 Allocated estimates may differ from actual freed space.
 Scan complete.
 ```
+
+Sizes use powers of 1024 and IEC units: B, KiB, MiB, GiB, TiB, PiB, and EiB.
+Bytes display as integers; larger units round half up to at most two decimal
+places, with trailing zeros removed. A value that rounds to 1024 in a unit
+promotes to the next unit, up to EiB. Zero displays as `0 B`.
+
+Accounting always uses exact integer bytes. Each file size, group estimate, and
+overall total is rounded independently for display, so displayed components may
+not sum to the displayed total. For example, two redundant 1530-byte files each
+display `1.49 KiB`, but their exact 3060-byte total displays `2.99 KiB`.
+
+Use `-b` or `--bytes` when exact counts or compatibility with v0.1.0 report text
+are needed. The example then uses 8192 logical bytes per file, allocated counts
+of 8192, 4096, and 8192 bytes, and totals of 16384 logical and 12288 allocated
+bytes. Byte mode retains the literal `bytes` suffix, including `0 bytes` and
+`1 bytes`. Formatting does not affect duplicate detection or space accounting.
 
 **Logical bytes** describe file length. **Allocated bytes** come from Linux
 `st_blocks * 512`, so sparse files can occupy less storage than their logical size.
@@ -123,7 +162,7 @@ redundant file.
 - **Sequential processing.** File contents use bounded streaming buffers, but
   metadata memory grows with the number of files and paths. There is no parallel
   hashing or persistent cache.
-- **Fixed interface.** Version 0.1 has no multiple-root scans, filters, mount-boundary
+- **Fixed interface.** Version 0.2.0 has no multiple-root scans, filters, mount-boundary
   options, JSON output, progress display, or configurable retained-copy selection.
 
 Runtime verification has passed on Linux amd64. Linux arm64 builds pass, but

@@ -1,8 +1,8 @@
 # DupFind v0.2.0 specification
 
-Proposed requirements for human review under task 005. The implementation and
-README still describe v0.1.0; this document does not claim v0.2.0 is implemented.
-The detailed policies in 10.12–10.14 are review proposals, not prior user decisions.
+Approved requirements for v0.2.0, following task 005 review and authorization
+to execute the v0.2.0 implementation plan. Verification evidence and remaining
+environment limitations are recorded in ACCEPTANCE.md; release preparation is separate.
 
 ## 1. Project overview
 
@@ -181,8 +181,8 @@ Scan complete.
 
 10.11. **Allocated-space ambiguity and limits:** Dual-size accounting raises questions that generic allocation metadata cannot fully answer: compressed/shared/reflink extents, snapshots, delayed allocation, filesystem metadata overhead, and open file descriptors can change or delay actual reclaimed space. Adopt the explicit nominal estimate in 5.3 and always print the caveat in 5.2. Do not infer unique physical ownership from block counts or promise actual freed bytes. Accurate physical reclamation remains filesystem-dependent and outside v0.2.0; no unresolved allocation policy prevents implementation.
 
-10.12. **Version identity — proposed policy for review:** Use lowercase executable name `dupfind` and preserve the release tag verbatim, including `v`. A package-level string initialized to `dev` is a simple linker injection target (`-X main.version=v0.2.0`). Git is a release-time source only; do not query Git or infer versions from runtime build metadata. This makes source builds without injection predictably identify as development builds.
+10.12. **Version identity — approved policy:** Use lowercase executable name `dupfind` and preserve the release tag verbatim, including `v`. A package-level string initialized to `dev` is a simple linker injection target (`-X main.version=v0.2.0`). Git is a release-time source only; do not query Git or infer versions from runtime build metadata. This makes source builds without injection predictably identify as development builds.
 
-10.13. **Rounding — proposed policy for review:** Round half up to two decimal places and promote rounded 1024 values, as specified in 5.4. Integer quotient/remainder arithmetic avoids floating-point loss near the upper range. Implementations must also avoid overflowing intermediate multiplication (for example, multiplying a large byte count or remainder by 100). A rounded `16 EiB` for the maximum uint64 is presentation only, not an internally representable byte total.
+10.13. **Rounding — approved policy:** Round half up to two decimal places and promote rounded 1024 values, as specified in 5.4. Integer quotient/remainder arithmetic avoids floating-point loss near the upper range. Implementations must also avoid overflowing intermediate multiplication (for example, multiplying a large byte count or remainder by 100). A rounded `16 EiB` for the maximum uint64 is presentation only, not an internally representable byte total.
 
-10.14. **CLI compatibility — proposed policy for review:** Require byte options before the root/separator and accept repeated aliases idempotently; keep help/version strictly standalone. The task does not prescribe repetition or option placement, so these are explicit proposals rather than inherited behavior. Existing valid scan invocations retain their meaning, including literal names after `--`. Default report text intentionally changes; consumers needing v0.1.0 byte text must opt into `--bytes`. No scanning or safety policy changes are proposed. Review these details and 10.12–10.13 before implementing; no further technical ambiguity has been identified.
+10.14. **CLI compatibility — approved policy:** Require byte options before the root/separator and accept repeated aliases idempotently; keep help/version strictly standalone. The task does not prescribe repetition or option placement, so these are explicit v0.2.0 policies rather than inherited behavior. Existing valid scan invocations retain their meaning, including literal names after `--`. Default report text intentionally changes; consumers needing v0.1.0 byte text must opt into `--bytes`. Scanning and safety policies are unchanged. These details and 10.12–10.13 govern the approved implementation plan; no further technical ambiguity has been identified.
