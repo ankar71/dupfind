@@ -82,6 +82,18 @@ If the defect cannot be reproduced, investigate and report the discrepancy befor
 - Authorization applies only to the explicitly requested operations and does not constitute permanent permission for similar operations in subsequent assignments.
 - Authorization may be provided through a task file explicitly selected for execution by the project owner.
 
+### Git identity verification
+
+- The project owner's trusted Git identity is the GitHub noreply email address configured through `git config --local user.email`.
+- The project owner designates this configuration as the authoritative source for their approved Git email identity.
+- Verify that the configured address corresponds to the project owner's GitHub noreply identity before creating commits or preparing releases.
+- During release preparation, verify the author and committer identities of the tagged commit and the tagger identity of annotated tags.
+- For lightweight tags, omit tagger verification because they contain no independent tagger metadata.
+- Permit `noreply@github.com` as the committer identity of verified GitHub-generated merge commits.
+- Do not infer identity authorization solely from existing Git history.
+- Do not embed personal email addresses in project files, documentation, task files or release artifacts.
+- If an identity is missing, unexpected or cannot be verified against an approved source, stop and request clarification.
+
 ### Branch management
 
 - Branch management is the responsibility of the project owner.
@@ -134,3 +146,11 @@ Unless explicitly authorized by the project owner:
   - Tests performed and their results.
   - Outstanding issues.
   - Important concepts introduced.
+
+## Git identity verification
+
+- The project owner's trusted GitHub noreply identity is the email address configured in the repository's local Git configuration.
+- Verify that this address corresponds to the authenticated GitHub account's noreply identity.
+- GitHub's noreply@github.com identity is permitted as the committer of verified GitHub-generated merge commits.
+- Do not infer identity authorization solely from existing Git history.
+- If an identity cannot be verified against an approved source, stop and request clarification.

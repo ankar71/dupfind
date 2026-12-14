@@ -11,8 +11,7 @@ Prepare a GitHub release for the Git tag specified by the user. Use that tag's i
 - Verify that the requested tag exists locally and on the live remote and resolves to the same commit. For an annotated tag, also verify that the tag object matches.
 - Verify GitHub CLI authentication.
 - Verify that a release for this tag does not already exist, subject to the recovery rules below.
-- Obtain the expected GitHub noreply identity or identities from the owner or an owner-designated trusted account/configuration source. Do not infer approval solely from existing Git history or embed personal email addresses in project files.
-- Verify the author and committer identities of the tagged commit and, for an annotated tag, its tagger identity against those approved identities. A lightweight tag has no tagger identity; record that check as not applicable.
+- Perform Git identity verification in accordance with the Git identity verification policy defined in AGENTS.md.
 
 Stop and report any discrepancies or missing identity authorization. Do not rewrite identities or change tags to satisfy a prerequisite.
 
