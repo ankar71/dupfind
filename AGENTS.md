@@ -71,20 +71,40 @@ report the discrepancy before making speculative changes.
 
 ## 7. Git policy
 
-- You may inspect Git status, history and differences.
-- Do not stage files unless explicitly instructed.
-- Do not create commits unless explicitly instructed.
-- Do not create or switch branches without permission.
-- Do not discard existing changes.
-- Do not push to remote repositories.
-- Do not modify Git configuration.
-- Follow the Conventional Commits specification.
-- Use concise commit messages in English.
+### General rules
+
+- Inspect the active branch and working tree before modifying any project files.
+- Report the active branch at the beginning of each implementation assignment.
+- Preserve all existing user modifications.
+- Never discard changes or rewrite Git history.
+- Authorization applies only to the explicitly requested operations and does not constitute permanent permission for similar operations in subsequent assignments.
+- Authorization may be provided through a task file explicitly selected for execution by the project owner.
+
+### Branch management
+
+- Branch management is the responsibility of the project owner.
+- Do not create, switch, rename, merge or delete branches without explicit authorization.
+- Do not implement new features directly on main.
+- If an implementation assignment is received while on main, stop and request clarification.
+
+### Commits
+
+- Do not stage or commit changes without explicit authorization.
+- Follow the Conventional Commits convention using concise messages in English.
 - Stage only files relevant to the current assignment.
 - Never commit generated binaries or temporary files.
 - Verify repository status after committing.
-- Report the commit hash and commit message
+- Report the commit hash and message.
 
+### Remote repository
+
+Unless explicitly authorized by the project owner:
+
+- Do not push commits or tags.
+- Do not modify remote configuration.
+- Do not create, modify or merge pull requests.
+- Do not create, modify or delete Git tags.
+- Do not create, modify, publish or delete releases.
 
 
 ## 8. Educational objectives
