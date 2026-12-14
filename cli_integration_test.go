@@ -42,7 +42,7 @@ func TestRunDuplicateReport(t *testing.T) {
 		t.Fatalf("%v %v", err, closeErr)
 	}
 	var out, diagnostic bytes.Buffer
-	if status := run([]string{base}, &out, &diagnostic); status != 0 || diagnostic.Len() != 0 {
+	if status := run([]string{"--bytes", base}, &out, &diagnostic); status != 0 || diagnostic.Len() != 0 {
 		t.Fatalf("status=%d diagnostic=%q", status, diagnostic.String())
 	}
 	want := fmt.Sprintf("Duplicate group 1 — 2 copies\n  File: %s [retain]\n    Logical: 4 bytes; allocated: %d bytes\n    Hard link: %s\n  File: %s\n    Logical: 4 bytes; allocated: %d bytes\n  Potentially recoverable: logical 4 bytes; allocated %d bytes\n\nTotal potentially recoverable: logical 4 bytes; allocated %d bytes\n%sScan complete.\n", strconv.Quote(a), ma.allocated, strconv.Quote(alias), strconv.Quote(b), mb.allocated, mb.allocated, mb.allocated, reportCaveat)
@@ -52,78 +52,99 @@ func TestRunDuplicateReport(t *testing.T) {
 }
 
 func TestRunEmptyUniqueAndHardLinks(t *testing.T) {
-	for _, fixture := range []string{"empty", "unique", "hard-links"} {
-		t.Run(fixture, func(t *testing.T) {
-			base := t.TempDir()
-			if fixture != "empty" {
-				writeFixture(t, filepath.Join(base, "a"))
+	for _, prefix := range [][]string{nil, {"-b"}, {"--bytes"}} {
+		t.Run(fmt.Sprint(prefix), func(t *testing.T) {
+
+			for _, fixture := range []string{"empty", "unique", "hard-links"} {
+				t.Run(fixture, func(t *testing.T) {
+					base := t.TempDir()
+					if fixture != "empty" {
+						writeFixture(t, filepath.Join(base, "a"))
+					}
+					if fixture == "hard-links" {
+						if err := os.Link(filepath.Join(base, "a"), filepath.Join(base, "b")); err != nil {
+							t.Fatal(err)
+						}
+					}
+					var out, diagnostic bytes.Buffer
+					if status := run(append(append([]string{}, prefix...), base), &out, &diagnostic); status != 0 || diagnostic.Len() != 0 {
+						t.Fatalf("%d %q", status, diagnostic.String())
+					}
+					want := "No duplicate files found.\nTotal potentially recoverable: logical 0 bytes; allocated 0 bytes\n" + reportCaveat + "Scan complete.\n"
+					if len(prefix) == 0 {
+						want = strings.ReplaceAll(want, "0 bytes", "0 B")
+					}
+					if out.String() != want {
+						t.Fatal(out.String())
+					}
+				})
 			}
-			if fixture == "hard-links" {
-				if err := os.Link(filepath.Join(base, "a"), filepath.Join(base, "b")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var out, diagnostic bytes.Buffer
-			if status := run([]string{base}, &out, &diagnostic); status != 0 || diagnostic.Len() != 0 {
-				t.Fatalf("%d %q", status, diagnostic.String())
-			}
-			want := "No duplicate files found.\nTotal potentially recoverable: logical 0 bytes; allocated 0 bytes\n" + reportCaveat + "Scan complete.\n"
-			if out.String() != want {
-				t.Fatal(out.String())
-			}
+
 		})
 	}
 }
 
 func TestRunIncompletePermissions(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("requires an unprivileged account; root bypasses mode restrictions")
-	}
-	base := t.TempDir()
-	for _, name := range []string{"a", "b", "unreadable\n\xff"} {
-		writeFixture(t, filepath.Join(base, name))
-	}
-	blocked := filepath.Join(base, "unreadable\n\xff")
-	if err := os.Chmod(blocked, 0); err != nil {
-		t.Fatal(err)
-	}
-	locked := filepath.Join(base, "locked\n")
-	if err := os.Mkdir(locked, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chmod(blocked, 0600); err != nil {
-			t.Error(err)
-		}
-		if err := os.Chmod(locked, 0700); err != nil {
-			t.Error(err)
-		}
-	})
-	var out, diagnostic bytes.Buffer
-	if status := run([]string{base}, &out, &diagnostic); status != 1 {
-		t.Fatal(status)
-	}
-	if !strings.Contains(out.String(), "— 2 copies") || !strings.HasSuffix(out.String(), "Scan incomplete; results cover successfully validated files only.\n") {
-		t.Fatal(out.String())
-	}
-	if strings.Count(diagnostic.String(), "\n") != 2 || !strings.Contains(diagnostic.String(), strconv.Quote(blocked)) || !strings.Contains(diagnostic.String(), strconv.Quote(locked)) {
-		t.Fatalf("%q", diagnostic.String())
-	}
-	out.Reset()
-	if status := run([]string{base}, &out, failingWriter{}); status != 1 || out.Len() != 0 {
-		t.Fatalf("status=%d out=%q", status, out.String())
+	for _, prefix := range [][]string{nil, {"-b"}, {"--bytes"}} {
+		t.Run(fmt.Sprint(prefix), func(t *testing.T) {
+
+			if os.Geteuid() == 0 {
+				t.Skip("requires an unprivileged account; root bypasses mode restrictions")
+			}
+			base := t.TempDir()
+			for _, name := range []string{"a", "b", "unreadable\n\xff"} {
+				writeFixture(t, filepath.Join(base, name))
+			}
+			blocked := filepath.Join(base, "unreadable\n\xff")
+			if err := os.Chmod(blocked, 0); err != nil {
+				t.Fatal(err)
+			}
+			locked := filepath.Join(base, "locked\n")
+			if err := os.Mkdir(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(blocked, 0600); err != nil {
+					t.Error(err)
+				}
+				if err := os.Chmod(locked, 0700); err != nil {
+					t.Error(err)
+				}
+			})
+			var out, diagnostic bytes.Buffer
+			if status := run(append(append([]string{}, prefix...), base), &out, &diagnostic); status != 1 {
+				t.Fatal(status)
+			}
+			if !strings.Contains(out.String(), "— 2 copies") || !strings.HasSuffix(out.String(), "Scan incomplete; results cover successfully validated files only.\n") {
+				t.Fatal(out.String())
+			}
+			if strings.Count(diagnostic.String(), "\n") != 2 || !strings.Contains(diagnostic.String(), strconv.Quote(blocked)) || !strings.Contains(diagnostic.String(), strconv.Quote(locked)) {
+				t.Fatalf("%q", diagnostic.String())
+			}
+			out.Reset()
+			if status := run(append(append([]string{}, prefix...), base), &out, failingWriter{}); status != 1 || out.Len() != 0 {
+				t.Fatalf("status=%d out=%q", status, out.String())
+			}
+
+		})
 	}
 }
 
 func TestRunReportWriteFailure(t *testing.T) {
-	for _, w := range []io.Writer{failingWriter{}, shortWriter{}} {
-		var diagnostic bytes.Buffer
-		if status := run([]string{t.TempDir()}, w, &diagnostic); status != 1 || !strings.Contains(diagnostic.String(), "write report:") {
-			t.Fatalf("status=%d diagnostic=%q", status, diagnostic.String())
-		}
-	}
-	if status := run([]string{t.TempDir()}, failingWriter{}, failingWriter{}); status != 1 {
-		t.Fatal(status)
+	for _, prefix := range [][]string{nil, {"-b"}, {"--bytes"}} {
+		t.Run(fmt.Sprint(prefix), func(t *testing.T) {
+
+			for _, w := range []io.Writer{failingWriter{}, shortWriter{}} {
+				var diagnostic bytes.Buffer
+				if status := run(append(append([]string{}, prefix...), t.TempDir()), w, &diagnostic); status != 1 || !strings.Contains(diagnostic.String(), "write report:") {
+					t.Fatalf("status=%d diagnostic=%q", status, diagnostic.String())
+				}
+			}
+			if status := run(append(append([]string{}, prefix...), t.TempDir()), failingWriter{}, failingWriter{}); status != 1 {
+				t.Fatal(status)
+			}
+
+		})
 	}
 }
 

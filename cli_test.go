@@ -14,7 +14,7 @@ func TestRunHelp(t *testing.T) {
 			if status := run([]string{arg}, &stdout, &stderr); status != 0 {
 				t.Fatalf("status = %d, want 0", status)
 			}
-			if !strings.HasPrefix(stdout.String(), "Usage: dupfind [--] <directory>\n") {
+			if !strings.HasPrefix(stdout.String(), "Usage: dupfind [-b | --bytes] [--] <directory>\n") {
 				t.Errorf("help lacks invocation: %q", stdout.String())
 			}
 			if strings.Contains(stdout.String(), "Development") {

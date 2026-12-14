@@ -10,13 +10,15 @@ import (
 )
 
 // usage describes the currently supported argument grammar.
-const usage = `Usage: dupfind [--] <directory>
+const usage = `Usage: dupfind [-b | --bytes] [--] <directory>
        dupfind -h | --help
        dupfind -v | --version
 
 Find duplicate regular files without modifying them.
 
 Supply exactly one directory. Use -- before a directory beginning with a hyphen.
+Sizes use IEC units by default. Use -b or --bytes before the directory for exact bytes.
+Byte options may repeat and must precede --; options after the directory are invalid.
 Use -h or --help alone to show this help.
 Use -v or --version alone to show the application version.
 `
@@ -35,10 +37,13 @@ const (
 type cliOptions struct {
 	action    cliAction
 	directory string
+	bytes     bool // Select exact legacy byte presentation; accounting is always bytes.
 }
 
-// parseArgs accepts one directory, optionally preceded by --, or standalone
-// help/version. Syntax errors quote arguments for safe diagnostic output.
+// parseArgs accepts byte options before one directory (and an optional --), or
+// standalone help/version. Repeated byte aliases are idempotent. After -- the
+// directory is literal; no options may follow a directory. Syntax errors quote
+// arguments for safe diagnostic output.
 func parseArgs(args []string) (cliOptions, error) {
 	if len(args) == 1 {
 		switch args[0] {
@@ -48,19 +53,25 @@ func parseArgs(args []string) (cliOptions, error) {
 			return cliOptions{action: actionVersion}, nil
 		}
 	}
+	options := cliOptions{}
+	for len(args) > 0 && (args[0] == "-b" || args[0] == "--bytes") {
+		options.bytes = true
+		args = args[1:]
+	}
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	} else {
 		for _, arg := range args {
 			if strings.HasPrefix(arg, "-") {
-				return cliOptions{}, fmt.Errorf("unexpected option %s; use help/version alone, or -- before a directory", strconv.Quote(arg))
+				return cliOptions{}, fmt.Errorf("unexpected option %s; use help/version alone, byte options before the directory, or -- before a directory", strconv.Quote(arg))
 			}
 		}
 	}
 	if len(args) != 1 {
 		return cliOptions{}, fmt.Errorf("expected exactly one directory; got %d arguments", len(args))
 	}
-	return cliOptions{directory: args[0]}, nil
+	options.directory = args[0]
+	return options, nil
 }
 
 // run handles arguments excluding the executable name and returns an exit status.
@@ -120,7 +131,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	if err := writeReport(stdout, r); err != nil {
+	if err := writeReport(stdout, r, options.bytes); err != nil {
 		if diagnose(fmt.Errorf("write report: %s", safeError(err))) != nil {
 			return 1
 		}
