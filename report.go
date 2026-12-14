@@ -79,9 +79,11 @@ func buildReport(groups [][]*fileRecord, incomplete bool) (report, error) {
 }
 
 // writeReport renders a completed report, quoting every path with strconv.Quote.
+// Byte mode preserves the legacy layout; otherwise every size uses IEC units.
+// Each displayed quantity is rounded from its exact total, never summed displays.
 // It borrows output and propagates buffered writes and short-write failures;
 // it never closes the stream or alters scanned files.
-func writeReport(output io.Writer, r report) error {
+func writeReport(output io.Writer, r report, bytes bool) error {
 	w := bufio.NewWriter(output)
 	var writeErr error
 	emit := func(format string, args ...any) {
@@ -102,14 +104,14 @@ func writeReport(output io.Writer, r report) error {
 			if f.metadata.links > uint64(len(f.aliases)) {
 				emit(" [external or unobserved hard links; excluded from estimates]")
 			}
-			emit("\n    Logical: %d bytes; allocated: %d bytes\n", f.metadata.logical, f.metadata.allocated)
+			emit("\n    Logical: %s; allocated: %s\n", formatSize(f.metadata.logical, bytes), formatSize(f.metadata.allocated, bytes))
 			for _, a := range f.aliases[1:] {
 				emit("    Hard link: %s\n", strconv.Quote(a.absolute))
 			}
 		}
-		emit("  Potentially recoverable: logical %d bytes; allocated %d bytes\n\n", g.logical, g.allocated)
+		emit("  Potentially recoverable: logical %s; allocated %s\n\n", formatSize(g.logical, bytes), formatSize(g.allocated, bytes))
 	}
-	emit("Total potentially recoverable: logical %d bytes; allocated %d bytes\n", r.logical, r.allocated)
+	emit("Total potentially recoverable: logical %s; allocated %s\n", formatSize(r.logical, bytes), formatSize(r.allocated, bytes))
 	emit("Allocated estimates may differ from actual freed space.\n")
 	if r.incomplete {
 		emit("Scan incomplete; results cover successfully validated files only.\n")

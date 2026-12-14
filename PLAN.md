@@ -1,418 +1,203 @@
-# DupFind v0.1 implementation plan
+# DupFind v0.2.0 implementation plan
 
 ## Scope and baseline
 
-Implement the approved `SPEC.md` incrementally, using only the Go standard
-library on Linux amd64 and arm64 with Go 1.24 or newer. The repository currently
-contains project instructions, the specification, and assignments; it has no Go
-module or source code. This plan proposes future work only. Each stage requires
-its own assignment; this document does not authorize implementation or commits.
+This plan accompanies the proposed v0.2.0 specification prepared by task 005.
+It describes future assignments; it does not authorize implementation, branch
+changes, staging, commits, tags, pushes, or releases. Review SPEC 10.12–10.14
+before implementing their proposed policies. Each stage needs an explicit assignment.
 
-The final program is a read-only duplicate reporter. No cleanup, additional CLI
-flags, parallel hashing, caches, byte comparison, or other deferred features are
-included. There are no identified conflicts between Task 003 and the specification.
+The v0.1.0 duplicate-reporting pipeline already exists in one root `package main`.
+`cli.go` parses arguments and coordinates scanning; `main.go` connects process
+streams and exit status. `model.go` stores uint64 byte quantities and checked
+arithmetic. `fs_linux.go`, `scan_linux.go`, and `hash.go` implement safe discovery,
+hard-link identity, staged SHA-256 filtering, and validation. `report.go` separates
+checked report construction from rendering. Tests accompany these files, with
+subprocess and environment-dependent coverage in `acceptance_linux_test.go`.
 
-## Architecture
+Preserve that architecture and all scanning, safety, ordering, estimate, and error
+contracts. Scope is standalone version reporting, default IEC presentation, exact
+byte options, and accompanying documentation/release preparation. Use only the Go
+standard library; keep Linux amd64/arm64 and Go 1.24+ support. No new packages,
+parallelism, cleanup, dependencies, or generalized flag framework are needed.
 
-### Files and package organization
+The existing ACCEPTANCE.md records v0.1 evidence, not v0.2 verification. Its arm64
+runtime, minimum-toolchain, second-device, mount-boundary, and device-node limits
+remain outstanding unless new evidence closes them.
 
-Use one root-level `package main` initially:
+## Design and implementation boundaries
 
-| Proposed file | Responsibility |
+- Extend explicit parsing in `cli.go` with a small result struct carrying an
+  action (scan/help/version), the unchanged directory string, and byte mode.
+  This is clearer than adding more positional return values or boolean pairs
+  that can represent contradictory actions. Handle standalone actions before
+  opening any root; retain diagnostic quoting and output-failure propagation.
+- Add `version.go` with a documented package-level string `version = "dev"`.
+  Release builds can inject `-X main.version=v0.2.0`; it must be a variable, not
+  a constant, for linker injection. Do not query Git at runtime. Keep process
+  wiring in `main.go` small.
+- Add one pure size-formatting helper in `size.go`, with `size_test.go`. Keep
+  byte mode simple and exact. For IEC mode select a unit, compute integer and
+  fractional parts, round half up, trim zeros, and promote at rounded boundaries.
+  Use integer arithmetic over the entire uint64 range. Do not multiply the
+  original count or a potentially large remainder by 100 in uint64. One small
+  approach is `math/bits.Mul64` and `bits.Div64` for the fractional scaling;
+  document the division precondition and use remainder comparison for rounding.
+  A carefully proven quotient/remainder alternative is also acceptable. Avoid
+  float64 conversion and unnecessarily broad arbitrary-precision abstractions.
+- Pass the selected presentation mode explicitly to `writeReport`; keep
+  `buildReport`, file metadata, grouping keys, and checked totals in exact bytes.
+  Every logical/allocated field uses the same helper. Formatting independently
+  computed totals preserves accounting even if rounded displays do not sum.
+- Keep existing byte golden outputs as compatibility evidence by explicitly
+  selecting byte mode. Add default-mode expectations rather than simply
+  replacing every old expectation and losing the compatibility checks.
+
+## Incremental stages
+
+### Stage 1 — Standalone version reporting
+
+**Scope:** `cli.go`, `cli_test.go`, new `version.go`, relevant integration and
+subprocess tests. Implement SPEC 4.3–4.5 and 8.12. Introduce the small parsing
+result without adding byte flags until their stage. Extend usage for version.
+
+**Verification:** Both aliases must emit exactly `dupfind dev\n`, empty stderr,
+and status 0. Reject mixed/repeated version arguments, version with a root,
+help/version combinations, and unknown options. Preserve `-- --version` as a
+literal directory. Prove the version action returns before the scan path, test
+writer failures, and run a linker-injected executable expecting `dupfind v0.2.0\n`.
+Run it with Git unavailable (a controlled empty PATH is sufficient for the built
+binary). Do not require Git to test ordinary version reporting.
+
+**Concepts:** Link-time string injection, action-based parsing, early returns,
+stream contracts, and development versus release identity.
+
+### Stage 2 — Pure IEC formatter
+
+**Scope:** New `size.go` and `size_test.go`; implement SPEC 5.4, 7.6, and the
+numeric portion of 8.13. This intermediate stage adds a tested helper; connecting
+default output and byte options belongs together in Stage 3.
+
+**Verification:** Table-driven tests for all seven units, zero/one bytes, exact
+powers and their neighbors, fractional zeros, exact rounding ties, promotion
+thresholds at every applicable boundary, and MaxUint64. Assert the exact examples
+in SPEC 8.13. Confirm no intermediate overflow; synthetic uint64 inputs avoid
+allocating enormous files. Test exact byte mode, including the legacy `1 bytes`.
+
+**Concepts:** Binary units, fixed-point rounding, quotient/remainder arithmetic,
+integer overflow, and why rounded display values are not accounting values.
+
+### Stage 3 — Byte options and default human-readable reports
+
+**Scope:** `cli.go`, `report.go`, their unit/integration tests, and affected
+subprocess assertions. Implement SPEC 4.1/4.6, 5.2/5.4, 7.6, and 8.14. Wire byte
+mode and change the default in the same stage so compatibility remains available.
+Update usage to describe both modes and standalone help/version.
+
+**Verification:** Cover both byte aliases, repeated/mixed aliases, options before
+the root, rejected options after it, missing/extra roots, `--`, and literal names
+such as `-b`, `--help`, and `--version`. Reject combined or value-bearing flags and
+byte options combined with help/version. Run golden reports in both modes for
+SPEC 5.2, zero-length duplicates, no duplicates, aliases, external-link exclusions,
+differing allocations, sparse fixtures, and incomplete scans. Check every size
+field, independently rounded totals, unchanged paths/order/labels, write failures,
+and fatal checked-total overflow. A useful rounding fixture has two redundant
+1530-byte files: each displays `1.49 KiB`, but their exact 3060-byte total displays
+`2.99 KiB`, rather than the sum of the displayed values (`2.98 KiB`). Preserve underlying exact totals
+in assertions as well as output strings.
+
+**Concepts:** Presentation versus domain data, explicit configuration flow, golden
+compatibility tests, and intentional changes to default output.
+
+### Stage 4 — Documentation, release preparation, and acceptance
+
+**Scope:** Implement the README and release-task changes below after features pass.
+Update ACCEPTANCE.md with actual v0.2 evidence, preserving historical context and
+explicit environment limits. Reconcile SPEC and CHANGELOG with approved decisions
+and completed behavior. This stage prepares instructions, not a release.
+
+**Verification:** Run the full suite and vet, build Linux amd64 and arm64 with CGO
+disabled, and execute on each available target. Cross-compilation alone is not
+runtime verification. Verify source builds report `dev` and tag-injected builds
+report the exact expected tag for both aliases. Test default and byte-mode reports
+through the real executable. Confirm standard-library-only dependencies and no
+runtime Git/helper invocation. Review documented examples against actual output;
+record skipped and unavailable checks honestly. Retain all v0.1 safety coverage.
+
+**Concepts:** Release provenance, reproducible build inputs, compatibility checks,
+and distinguishing build evidence from runtime/platform acceptance.
+
+## Required later documentation changes
+
+### README.md
+
+- Update functionality and basic usage for default IEC sizes, `-b`/`--bytes`, and
+  standalone `-v`/`--version`; include byte-mode and hyphen-directory examples.
+- Convert the report example to SPEC 5.2 and explain powers of 1024, two-decimal
+  rounding/promotion, and why displayed values can differ from sums of rounded
+  components. Explain that byte mode preserves the v0.1.0 report text.
+- Keep logical/allocated accounting and the physical-reclamation caveat; formatting
+  changes neither allocation measurement nor hard-link exclusions.
+- Describe `dev` source builds, tag-injected release builds, and status 0 for
+  version reporting. Refresh version references, links to CHANGELOG, and acceptance
+  evidence only when validated. Do not claim unavailable platform checks passed.
+
+### tasks/prepare-release.md
+
+The existing workflow tests the exact tag in isolation, builds a stripped,
+CGO-disabled amd64 artifact with `-trimpath`, and creates a draft only. Preserve
+those controls and its authorization requirements. Later changes must:
+
+- Take the version from the requested, verified release Git tag, preserving its
+  spelling. Pass it to the build using `-ldflags "-s -w -X main.version=TAG"`,
+  replacing TAG with the validated tag through correctly quoted shell arguments.
+  Build the isolated tagged source, never an unrelated working tree revision.
+- Verify both version aliases on the resulting executable against exactly
+  `dupfind TAG` plus newline, with status 0 and no stderr; also check help and
+  default/byte smoke reports using disposable fixtures.
+- Check version reporting without Git available. Fail preparation on missing or
+  incorrect injection rather than silently packaging a `dev` binary.
+- Preserve archive/checksum and embedded-build-information checks. Verify the
+  executable packaged into the archive is the validated injected binary.
+- Use CHANGELOG alongside implementation, SPEC, and README for accurate release
+  notes, highlighting the default-output change and `--bytes` migration path.
+  Keep amd64 as the existing release artifact scope; platform support does not
+  itself authorize a new arm64 release artifact.
+
+Neither README.md nor tasks/prepare-release.md is modified by task 005.
+
+## Review decisions and compatibility concerns
+
+Task 005 explicitly supersedes the v0.1 exclusions of automatic units/version
+flags and its byte-only default. No other requirement conflict was identified.
+The proposed details needing human review are recorded in SPEC 10.12–10.14:
+
+| Question left open by the assignment | Proposed resolution |
 | --- | --- |
-| `go.mod` | Module declaration and minimum Go version 1.24. |
-| `main.go` | Connect process arguments, stdout/stderr, and exit status. |
-| `cli.go` | Parse the exact argument grammar and coordinate the pipeline. |
-| `model.go` | File identity, metadata, candidate, and report data structures. |
-| `fs_linux.go` | Linux metadata extraction, descriptor-relative operations, safe root resolution and reopening. |
-| `scan_linux.go` | Sequential directory traversal, alias collection, and cycle detection. |
-| `hash.go` | Size filtering, partial hashing, full hashing, and candidate validation. |
-| `report.go` | Final grouping, sorting, checked estimates, and text rendering. |
-| Corresponding `*_test.go` files | Unit and integration tests next to their implementation. |
+| Version name and tag spelling | `dupfind`, exact tag including leading `v`; uninjected builds use `dev` |
+| Rounding ties and boundary carry | Half up to hundredths; promote rounded 1024; recompute from exact bytes |
+| Byte-option repetition and placement | Idempotent aliases before the root/separator; no trailing options |
+| Full numerical range | Preserve uint64 accounting; format through EiB with safe integer intermediates |
 
-Add files when their stage needs them, rather than creating empty scaffolding.
-Linux-specific tests use `_linux_test.go`. No public library, `cmd/` hierarchy,
-dependency injection framework, or package per pipeline stage is needed for one
-small executable. Split into internal packages only if later complexity justifies
-it. Choose the module identifier from the repository's canonical location when
-establishing the module; no dependency download is needed.
+Default report text changes intentionally and may affect scripts. Explicit byte
+mode preserves report layout and counts, including the literal plural `bytes`.
+Help text changes to advertise new options. No new machine-readable format or
+new scan behavior is proposed. Human review of these concrete policies is the
+remaining prerequisite before their implementation; this plan makes no approval
+claim on the owner's behalf.
 
-Refer to specific source files by filename throughout implementation discussions.
-For example, `fs_linux.go` contains the Linux filesystem access helpers; "helper
-file" is descriptive terminology, not a special Go feature, a separate executable,
-or an external helper program. The `_linux.go` suffix restricts compilation to
-Linux while the file remains in the same `main` package. Tests remain beside the
-implementation, for example `fs_linux_test.go` and `hash_test.go`.
+## Test and documentation discipline
 
-### Main data structures
+Each implementation assignment must inspect branch/status, preserve user edits,
+format Go changes with gofmt, run `go test ./...` and `go vet ./...`, and review
+`go doc -cmd -u -all` plus comments for changed declarations. Explain contracts,
+non-obvious integer arithmetic, and errors without restating obvious code.
+Use standard-library tests, `t.TempDir`, synthetic data, and existing narrow seams;
+all filesystem fixtures and build outputs stay in designated temporary areas.
+Never use personal files or create privileged fixtures. Report capability skips.
+For reproducible defects, first demonstrate a failing regression test, fix it,
+then pass that test and the relevant complete suite; retain the regression test.
 
-- `fileID`: device and inode together, used as a comparable map key. Inode alone
-  is insufficient across mounted filesystems.
-- `fileMetadata`: identity, type, logical bytes, allocated bytes, link count,
-  and nanosecond modification/change times. Preserve all fields needed for
-  consistency checks; validate allocation and size values before conversion.
-- `fileRecord`: discovery metadata, all discovered aliases, partial/full SHA-256
-  values and their availability, and exclusion state. Keep a safe relative
-  component sequence for access separately from the absolute display path.
-- `scanResult`: underlying file records and an incomplete flag. Maintain a
-  separate visited-directory identity set during traversal.
-- Grouping keys: size, then `(size, partialHash)`, then `(size, fullHash)`;
-  SHA-256 digests are fixed-size `[32]byte` values suitable for map keys.
-- `duplicateGroup` and `report`: sorted file records, retained copy, per-group
-  estimates, overall estimates, and scan completion state.
-
-Use validated nonnegative `uint64` byte quantities and checked addition and
-multiplication. Negative metadata and overflow are failures, never wrapped
-values or implicit zeroes. Store aliases once per discovered path and count
-each `(device, inode)` once. If observations of one identity disagree, exclude
-that underlying file rather than silently accepting conflicting metadata.
-
-### Functions and data flow
-
-Names below describe intended boundaries, not a requirement to freeze signatures
-before implementation:
-
-1. `main` in `main.go` calls `run(args, stdout, stderr)` in `cli.go` and passes
-   its result to `os.Exit`. `run` returns normally so deferred resource cleanup
-   runs before process exit.
-2. `parseArgs` in `cli.go` handles one directory, an optional leading `--`, and
-   sole-argument help. Parsing is explicit because the allowed grammar is very
-   small.
-3. `openRoot` in `fs_linux.go` resolves the supplied path safely and returns a
-   root descriptor and an absolute display path. It distinguishes invalid roots
-   from inaccessible roots and other operational errors.
-4. `scanTree` in `scan_linux.go` recursively enumerates entries, gathers
-   metadata, merges aliases by identity, and records recoverable entry errors
-   while continuing elsewhere.
-5. `groupBySize` in `hash.go` removes identities without a same-size peer.
-   `hashCandidates` computes 16,384-byte prefix hashes, removes partial-hash
-   singletons, then computes full hashes only for surviving larger files.
-   Small-file full hashes reuse the prefix result.
-6. `validateCandidates` in `hash.go` checks surviving duplicate candidates and
-   every reported alias immediately before report construction. Exclude an
-   entire underlying file if its metadata or any reported alias cannot be
-   validated; never retry.
-7. `buildReport` in `report.go` drops groups reduced to singletons, sorts
-   aliases/files/groups, chooses the first file to retain, applies hard-link
-   exclusions, and computes checked totals. It completes arithmetic before any
-   report is rendered.
-8. `writeReport` in `report.go` emits the specified layout to stdout.
-   Diagnostics go to stderr. `run` selects status 0, 1, or 2 from parsing, root
-   validation, scan completion, arithmetic, and output errors.
-
-Process files sequentially using a reusable bounded buffer. For a full hash of a
-large file, read from offset zero, including the prefix again. Metadata grows
-with the number of files and paths; file contents do not accumulate in memory.
-Do not retain a descriptor for every file. Close file descriptors after each
-operation and directory descriptors as traversal unwinds; account for resource
-exhaustion as an operational error.
-
-### Filesystem safety and consistency
-
-Centralize filesystem access in `fs_linux.go`, the Linux filesystem helper file.
-Traversal in `scan_linux.go` decides which entries to visit; `fs_linux.go` supplies
-safe root and child opens, metadata extraction, and metadata comparison helpers.
-The hashing and candidate-validation code in `hash.go` uses those same helpers
-when reopening files and checking identities and metadata.
-
-Walk root components from an anchored directory descriptor, checking each
-component before processing a following `..`; lexical cleaning must never erase a symlink component such as
-`link/..`. For relative input, anchor to the working directory. Construct the
-absolute report path only after successful component validation.
-
-Use standard-library Linux descriptor-relative/no-follow operations for actual
-opens, not just a preliminary `Lstat` followed by an ordinary path open. Verify
-the available standard-library syscall surface on both target architectures in
-Stage 3. Prefer shared wrappers; if an operation needs architecture-specific
-plumbing, isolate the smallest necessary implementation in architecture-tagged
-files. No third-party syscall package or external helper is permitted.
-
-Directory opens must require directories and prohibit symlink following. Inspect
-entries without following links; skip observed symlinks and special files. File
-opens must prohibit following links and avoid blocking on a replacement FIFO,
-then verify the opened descriptor describes the expected regular file before
-reading. A safe metadata-descriptor approach can avoid opening special objects
-for content access. Reopening a candidate must walk its parent components safely
-and compare expected directory identities, not resolve an unchecked absolute
-pathname. Record directory identities needed to detect replacements and cycles.
-
-Compare discovery metadata against descriptor metadata before and after each
-hashing stage and again before reporting, including identity, type, size,
-nanosecond mtime/ctime, link count, and allocation. Revalidate every reported
-alias through safe access. Detected replacement, mutation, or disappearance
-excludes the underlying file, marks the scan incomplete, and produces a
-diagnostic without retry. This is best-effort consistency, not a snapshot.
-Ordinary kernel-managed access-time changes are allowed; never restore metadata.
-
-### Reporting and error handling
-
-Use ordinary returned errors with operation/path context. A small diagnostic
-helper quotes paths with `strconv.Quote`, including paths inside wrapped
-filesystem errors; avoid printing an unescaped `os.PathError` that could inject
-newlines. Helpers return errors rather than calling `os.Exit` or terminating the
-whole scan. Keep incomplete state explicit instead of inferring it from text.
-
-- Invalid CLI syntax or missing, non-directory, or symlink-containing roots:
-  status 2. Syntax errors also print usage to stderr.
-- Existing inaccessible roots, fatal I/O errors, output errors, and numeric
-  overflow: status 1. Failure before report construction needs only a diagnostic.
-- Entry metadata, directory-read, open, read, and validation failures: diagnose,
-  continue where possible, and produce an incomplete report with status 1.
-- An unchanged accessible scan, including no duplicates: status 0. Help prints
-  usage to stdout and returns 0.
-
-Handle stdout write failures explicitly; do not claim a successfully emitted
-report after a failed write. A stderr failure still yields failure status, even
-when no further diagnostic can be delivered.
-
-Sort by raw path bytes, not locale. Label the first sorted underlying file as
-retained, and label additional aliases `Hard link:`. Label files whose observed
-link count exceeds discovered aliases as specified, including a retained file
-with that condition. Count a redundant file's logical and allocated bytes only
-when its link count equals its discovered alias count. Allocation is always
-`st_blocks * 512`, never filesystem block size. An impossible link count below
-the discovered alias count indicates invalid/inconsistent observations and must
-not yield confirmed estimates.
-
-### Significant choices and alternatives
-
-- One package with separate files keeps boundaries readable without unnecessary
-  exported APIs. Multiple packages would add coordination overhead at this size.
-- Explicit argument parsing makes the sole-help and `--` rules easy to test;
-  a generalized flag layer offers little value for this CLI.
-- Descriptor-relative access is more involved than `filepath.WalkDir` plus
-  pathname opens, but pathname checks alone cannot meet replacement-race safety.
-- Sorting after collection makes output and retention independent of traversal
-  and map iteration order. Streaming the final report during discovery cannot
-  reliably establish complete groups or estimates.
-- Sequential streaming favors predictable resources and understandable control
-  flow. Concurrency and persistent indexing are outside the approved scope.
-- Tests use narrow internal seams for controlled I/O failures and mutations;
-  avoid a generic virtual filesystem. Real temporary-directory integration tests
-  still verify the Linux access behavior.
-
-### Code documentation policy
-
-Write thorough, human-readable documentation alongside implementation, supporting
-both maintenance and the project's Go/Computer Science learning objectives.
-Explain purpose, contracts, and non-obvious decisions; avoid restating obvious
-code or turning every function into a tutorial. Keep comments close to the code
-and update them whenever behavior changes.
-
-Use Go documentation comments directly before the declarations they describe.
-Place the command's package overview before `package main` in `main.go`; describe
-DupFind's purpose, read-only behavior, and pipeline at a high level. Document
-exported declarations and important unexported types, functions, methods,
-constants, variables, and fields. Begin declaration comments with the declared
-name where appropriate, use complete sentences, and follow Go doc-comment
-formatting for paragraphs, lists, and examples. Do not export internal APIs merely
-to make their documentation visible.
-
-Document significant inputs, results, errors, side effects, assumptions, and
-invariants. In particular:
-
-- `model.go`: Explain identity keys, byte units, alias ownership, metadata
-  validity, and candidate/hash state invariants.
-- `fs_linux.go`: State descriptor ownership and who closes each descriptor,
-  no-follow protections, expected identities, metadata comparisons, and behavior
-  on changes or failures. Explain descriptor-relative access and the race it
-  addresses near the relevant operations.
-- `scan_linux.go`: Explain alias merging, visited-directory identities,
-  traversal resource lifetimes, and how recoverable errors affect completion.
-- `hash.go`: Explain staged filtering, small-file hash reuse, full hashing from
-  offset zero, bounded reads, and exclusion without retries. State the accepted
-  hash-collision risk and best-effort consistency limits: validation is not a
-  filesystem snapshot and cannot detect every possible concurrent change.
-- `report.go`: Explain deterministic retention, external-link exclusions,
-  checked arithmetic, and why allocation uses `st_blocks * 512`. Distinguish
-  logical bytes, allocated bytes, and nominal estimates from actual freed space.
-- `cli.go` and `main.go`: Explain argument and exit-status contracts, stream
-  ownership, and why process exit happens only after `run` returns.
-- Corresponding `*_test.go` files: Explain unusual fixtures, controlled mutation
-  or race simulations, and capability-dependent skips when intent is not clear
-  from test names and code.
-
-Declaration comments provide the browsable reference; inline comments explain
-local decisions and safety reasoning. Both must remain accurate, but inline
-comments are not automatically included in the normal documentation listing.
-
-After the module and relevant source exist, run these standard Go tool commands
-from the project root to review documentation:
-
-- `go doc`: Read the command's package overview.
-- `go doc -cmd -u -all`: Render declaration documentation as text, treating
-  `package main` as a regular package (`-cmd`), including unexported declarations
-  (`-u`), and expanding the documentation (`-all`). Its stdout can be saved as a
-  generated text reference when needed; no generated copy needs to be committed.
-- `go doc -u -src openRoot`: Inspect a specific helper's documentation and source,
-  including inline safety comments, once `openRoot` exists. Substitute another
-  declaration name when reviewing other functionality.
-
-These commands use Go's own tooling and need no documentation framework or
-third-party dependencies. Do not generate documentation before source exists.
-Review rendered output and source comments for clarity and correctness; successful
-tool execution, `gofmt`, and `go vet` do not establish documentation completeness.
-
-## Incremental implementation stages
-
-Every stage is sized for a separate commit, but staging and committing require
-explicit user authorization. Each stage must preserve existing changes, run
-`gofmt` on Go edits, run its tests and the existing suite, and run `go vet ./...`.
-Each stage also requires documentation for its new or changed declarations and
-non-obvious behavior, following the policy above. Review source comments against
-the implementation and tests, then inspect the available documentation with
-`go doc -cmd -u -all`. This is a completion criterion for every stage, not work
-deferred until the final stage.
-Intermediate executables are developmental and must not imply a complete scan
-before scanning is implemented.
-
-### Stage 1 — Go module and minimal executable
-
-- **Objective:** Establish `go.mod`, `main.go`, and a small testable entry point.
-  Build and run an executable that supports sole-argument help. For other input,
-  return an explicit development-only failure until the CLI and scan are wired.
-- **Requirements:** SPEC 3.1–3.3 and the help portion of 4.3; partial scaffold,
-  not v0.1 acceptance.
-- **Verification:** `go test ./...`, `go vet ./...`, and `go build` to a temporary
-  output directory. Smoke-test help output/status and ensure ordinary input does
-  not falsely claim a completed scan. No dependencies or network service needed.
-- **Concepts:** Modules, packages, `main`, functions, return values, `io.Writer`,
-  basic tests, and process exit status.
-
-### Stage 2 — Exact command-line parsing
-
-- **Objective:** Add the complete argument grammar, usage text, stdout/stderr
-  separation, and `run` orchestration boundary. Defer filesystem validation to
-  Stage 3; valid directory arguments still receive the development-only failure.
-- **Requirements:** SPEC 4.1–4.4 and CLI portions of 8.8.
-- **Verification:** Table-driven tests for no arguments, extra arguments, unknown
-  flags, sole `-h`/`--help`, help mixed with other arguments, `--`, hyphen-leading
-  directories after `--`, and ordinary relative/absolute paths. Verify usage and
-  diagnostics on the correct stream and syntax status 2.
-- **Concepts:** Slices, table-driven tests, small parsers, and separation of
-  process wiring from testable application logic.
-
-### Stage 3 — Safe Linux access and metadata primitives
-
-- **Objective:** Implement root resolution, descriptor ownership, safe child and
-  file opens, metadata decoding/comparison, and checked byte arithmetic. Confirm
-  standard-library support on amd64 and arm64 before building traversal on it.
-- **Requirements:** SPEC 2.6–2.8, 3.3–3.4, 4.2, root portions of 4.4/6.1,
-  6.4–6.5, 7.4, and 10.10.
-- **Verification:** Temporary-tree tests for missing/non-directory roots,
-  inaccessible roots under an unprivileged account, relative/absolute paths,
-  intermediate/root symlinks, dangling links, `link/..`, and trailing components.
-  Controlled replacements must reject symlinks and FIFOs without hanging.
-  Test metadata comparisons field by field, invalid allocation, conversion and
-  overflow boundaries. Cross-compile both targets; compilation alone is not a
-  substitute for runtime safety tests on each architecture.
-- **Concepts:** File descriptors, `defer`, Linux device/inode identity, no-follow
-  access, time-of-check/time-of-use races, build constraints, and integer overflow.
-
-### Stage 4 — Discovery and hard-link identity collection
-
-- **Objective:** Walk safely and sequentially; collect regular files, absolute
-  aliases and metadata, merge hard links, track directory identities, and
-  continue through accessible portions after failures. Verify discovery through
-  internal tests; do not yet present discovery as completed duplicate detection.
-- **Requirements:** SPEC 2.1, 2.7–2.9, 3.4, 6.2, 6.5, 7.3–7.5, and discovery
-  portions of 8.1/8.3–8.5.
-- **Verification:** Nested and hidden files, empty trees, hard links, ordinary
-  and dangling symlinks, symlink cycles, FIFOs and Unix sockets. Inject directory
-  read/metadata errors and repeated directory identities. Verify incomplete
-  state and continued traversal. Test identical inode numbers on different
-  devices with synthetic metadata; reserve real multi-device coverage for the
-  final environment-dependent suite. Ensure aliases are not duplicated.
-- **Concepts:** Recursion, maps and sets, comparable struct keys, graph cycle
-  detection, and recoverable versus fatal errors.
-
-### Stage 5 — Staged hashing and validated duplicate groups
-
-- **Objective:** Implement the exact size → prefix → full-hash pipeline,
-  bounded reads, small-file hash reuse, metadata checks around each hashing
-  stage, and final candidate/alias validation. Remove failed identities and
-  recompute groups without retrying.
-- **Requirements:** SPEC 2.2–2.3, 3.4, 6.3–6.5, 7.1–7.3, 7.5, 8.1–8.2,
-  8.10–8.11, and 10.1/10.6.
-- **Verification:** Distinct copies with differing names; hard-links-only input;
-  equal sizes with unequal bytes; matching large prefixes with different tails;
-  and sizes 0, 16383, 16384, 16385. Instrument stage calls/bytes read to prove
-  singletons are filtered, small files hash once, and only surviving large files
-  receive full hashing from offset zero. Inject read errors and mutations before,
-  during, and after hashing and before reporting. Test disappearing aliases,
-  replacement identities and groups reduced to one. All confirmed files must
-  pass required checks; failed files contribute neither groups nor totals.
-- **Concepts:** SHA-256, streaming I/O, composite map keys, progressive filtering,
-  hash collision assumptions, and consistency without filesystem snapshots.
-
-### Stage 6 — Estimates, deterministic report, and complete CLI wiring
-
-- **Objective:** Implement sorted groups/aliases, retained-copy selection,
-  external-link labels, checked per-group/overall estimates, exact text layout,
-  and final exit-status selection. Remove developmental failure placeholders.
-- **Requirements:** SPEC 2.4–2.5, 3.4, 4.4, 5.1–5.4, 6.1–6.3, 7.1/7.5,
-  8.6/8.8/8.11, and 10.2–10.5/10.11.
-- **Verification:** Golden output tests for the specified example (logical 16384,
-  allocated 12288), hard-link aliases, external links, zero-length duplicates,
-  no duplicates, and incomplete scans. Use synthetic metadata for exact differing
-  allocations and overflow cases. Shuffle input order to prove deterministic
-  retention and output. Exercise unusual filenames, including newline, quote,
-  backslash and non-UTF-8 bytes; ensure diagnostics quote paths too. Check every
-  output byte unit and status, fatal overflow before report emission, and failing
-  output writers. Integration tests exercise `run` against temporary trees.
-- **Concepts:** Stable ordering, pure report construction, golden tests, checked
-  accumulation, and the distinction between logical size and allocation.
-
-### Stage 7 — End-to-end acceptance and compatibility verification
-
-- **Objective:** Close coverage gaps and verify the assembled executable against
-  all acceptance criteria, without adding features or changing requirements.
-- **Requirements:** SPEC 8.1–8.11, read-only operation in 2.6/10.10, and platform,
-  dependency, resource, and network constraints in 3.1–3.4.
-- **Verification:** Run the full suite and `go vet ./...`; build for Linux amd64
-  and arm64 and execute on each available target. Run subprocess tests for real
-  exit codes and stream separation, with timeouts for FIFO/replacement tests.
-  Run permission fixtures under an unprivileged account. Verify sparse-file
-  logical contents and observed allocation where supported, external hard links,
-  cross-device identity, and available mount-boundary fixtures. Repeated scans
-  of unchanged fixtures must match. Compare fixture contents, names, locations,
-  modes, and hard-link relationships before/after; do not require unchanged atime.
-  Inspect dependencies to confirm standard-library-only builds and inspect
-  application code for networking or external process invocation. Where the test
-  environment supports it, run the built program with network access disabled.
-- **Concepts:** Unit versus integration testing, platform compatibility,
-  capability-dependent tests, invariants, and limits of evidence from tests.
-
-## Test discipline and completion criteria
-
-Use `testing`, `t.TempDir`, synthetic data and standard-library helpers only.
-All fixture writes, hard-link creation, replacement races, and permission changes
-stay inside designated temporary test directories. An external hard-link fixture
-means a sibling outside the scan root but still inside the test directory.
-Never use personal files, mount filesystems, create privileged devices, or require
-elevated privileges to run ordinary tests.
-
-Tests depending on filesystem capabilities or environment permissions must report
-explicit skips and their reasons. Root-run permission tests cannot establish the
-unprivileged-access criterion. For actual multi-device tests, use only explicitly
-designated disposable test roots on each device; otherwise record the gap and
-retain synthetic identity coverage. A device-entry integration fixture may use an
-already provisioned disposable environment, but ordinary tests must not create
-privileged devices. Sparse allocation tests check observed metadata, not a
-portable assumption that all filesystems allocate the same number of blocks.
-
-Prefer deterministic mutation hooks at access/hash boundaries to timing sleeps;
-pair them with real descriptor-relative integration tests. Tests may launch the
-built executable using the standard library, but the application itself must not
-launch helper processes. Test binaries and build outputs belong in temporary
-directories. Run `go test ./...` for the whole suite and `go vet ./...` for static
-checks after each stage; broaden checks when failures or new risks justify it.
-
-At the end of each assigned stage, report files changed, behavior implemented,
-commands run and results, skipped or outstanding checks, and concepts introduced.
-Include documentation added or updated and the results of its review. Introduce
-Go doc comments and `go doc` in Stage 1, then explain relevant contracts and
-decisions alongside the concepts introduced in each subsequent stage.
-Do not claim full v0.1 acceptance until all SPEC 8 criteria are verified or any
-remaining environment limitations are explicitly identified. No stage authorizes
-staging files, committing, switching branches, or pushing.
+Conclude each assignment with files changed, behavior, checks/results, remaining
+issues, and important concepts. Documentation-only task 005 requires consistency
+and diff checks, not claims that unimplemented behavior has passed runtime tests.

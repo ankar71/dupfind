@@ -9,42 +9,73 @@ import (
 	"strings"
 )
 
-// usage describes the complete v0.1 argument grammar.
-const usage = `Usage: dupfind [--] <directory>
+// usage describes the currently supported argument grammar.
+const usage = `Usage: dupfind [-b | --bytes] [--] <directory>
        dupfind -h | --help
+       dupfind -v | --version
 
 Find duplicate regular files without modifying them.
 
 Supply exactly one directory. Use -- before a directory beginning with a hyphen.
+Sizes use IEC units by default. Use -b or --bytes before the directory for exact bytes.
+Byte options may repeat and must precede --; options after the directory are invalid.
 Use -h or --help alone to show this help.
+Use -v or --version alone to show the application version.
 `
 
-// parseArgs accepts one directory, optionally preceded by --, or sole-argument
-// help. Help returns an empty directory and help=true; syntax errors return an
-// error with any argument quoted for safe diagnostic output. Directory strings
-// are preserved verbatim: filesystem validation, including checks before path
-// cleaning, belongs to the root-opening stage, not this parser.
-func parseArgs(args []string) (directory string, help bool, err error) {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		return "", true, nil
+// cliAction distinguishes scanning from standalone informational requests.
+type cliAction uint8
+
+const (
+	actionScan cliAction = iota
+	actionHelp
+	actionVersion
+)
+
+// cliOptions preserves the directory verbatim; filesystem validation, including
+// checks before path cleaning, belongs to root opening rather than parsing.
+type cliOptions struct {
+	action    cliAction
+	directory string
+	bytes     bool // Select exact legacy byte presentation; accounting is always bytes.
+}
+
+// parseArgs accepts byte options before one directory (and an optional --), or
+// standalone help/version. Repeated byte aliases are idempotent. After -- the
+// directory is literal; no options may follow a directory. Syntax errors quote
+// arguments for safe diagnostic output.
+func parseArgs(args []string) (cliOptions, error) {
+	if len(args) == 1 {
+		switch args[0] {
+		case "-h", "--help":
+			return cliOptions{action: actionHelp}, nil
+		case "-v", "--version":
+			return cliOptions{action: actionVersion}, nil
+		}
+	}
+	options := cliOptions{}
+	for len(args) > 0 && (args[0] == "-b" || args[0] == "--bytes") {
+		options.bytes = true
+		args = args[1:]
 	}
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	} else {
 		for _, arg := range args {
 			if strings.HasPrefix(arg, "-") {
-				return "", false, fmt.Errorf("unexpected option %s; use -h or --help alone, or -- before a directory", strconv.Quote(arg))
+				return cliOptions{}, fmt.Errorf("unexpected option %s; use help/version alone, byte options before the directory, or -- before a directory", strconv.Quote(arg))
 			}
 		}
 	}
 	if len(args) != 1 {
-		return "", false, fmt.Errorf("expected exactly one directory; got %d arguments", len(args))
+		return cliOptions{}, fmt.Errorf("expected exactly one directory; got %d arguments", len(args))
 	}
-	return args[0], false, nil
+	options.directory = args[0]
+	return options, nil
 }
 
 // run handles arguments excluding the executable name and returns an exit status.
-// Help writes usage to stdout and returns 0; syntax errors write a diagnostic and
+// Help/version write to stdout and return 0; syntax errors write a diagnostic and
 // usage to stderr and return 2. Invalid roots return 2 without usage; inaccessible
 // roots return 1. Complete scans return 0 regardless of duplicate findings;
 // incomplete scans and operational failures return 1.
@@ -53,16 +84,24 @@ func parseArgs(args []string) (directory string, help bool, err error) {
 // The caller owns both writers; run never closes them. Filesystem access is read
 // only, with ordinary kernel atime updates permitted. run never exits the process.
 func run(args []string, stdout, stderr io.Writer) int {
-	directory, help, err := parseArgs(args)
+	options, err := parseArgs(args)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n%s", err, usage); writeErr != nil {
 			return 1
 		}
 		return 2
 	}
-	if help {
-		if _, err := io.WriteString(stdout, usage); err != nil {
-			if _, diagnosticErr := fmt.Fprintf(stderr, "dupfind: write help: %v\n", err); diagnosticErr != nil {
+	if options.action != actionScan {
+		text, operation := usage, "help"
+		if options.action == actionVersion {
+			text, operation = "dupfind "+version+"\n", "version"
+		}
+		n, err := io.WriteString(stdout, text)
+		if err == nil && n != len(text) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			if _, diagnosticErr := fmt.Fprintf(stderr, "dupfind: write %s: %v\n", operation, err); diagnosticErr != nil {
 				// No further diagnostic is possible when stderr also fails.
 				return 1
 			}
@@ -71,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	root, absolute, err := openRoot(directory)
+	root, absolute, err := openRoot(options.directory)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(stderr, "dupfind: %v\n", err); writeErr != nil {
 			return 1
@@ -92,7 +131,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	if err := writeReport(stdout, r); err != nil {
+	if err := writeReport(stdout, r, options.bytes); err != nil {
 		if diagnose(fmt.Errorf("write report: %s", safeError(err))) != nil {
 			return 1
 		}

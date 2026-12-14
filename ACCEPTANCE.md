@@ -1,10 +1,91 @@
-# DupFind v0.1 acceptance record
+# DupFind acceptance records
+
+## v0.2.0 verification
+
+The v0.2.0 implementation adds standalone version reporting, default IEC sizes,
+and exact-byte options while preserving the existing scanning pipeline. SPEC.md
+remains the product source of truth. This record supplements the historical v0.1
+record below; it does not claim that a v0.2.0 tag or release has been created.
+
+### Verification performed
+
+The verification host is Linux amd64, uid 1000, running
+`go1.27.5-X:nodwarf5`. Permission fixtures ran without root privileges.
+
+- Each implementation stage passed the complete automated suite and
+  `go vet ./...`. Final `go test -count=1 -v ./...` passed with the same three
+  missing-fixture skips listed below. Existing filesystem, hashing, consistency,
+  overflow, read-only, and error-propagation tests remain in the suite.
+- `gofmt`, `git diff --check`, and declaration/source documentation review passed.
+  `go doc -cmd -u -all` includes action parsing, version injection, presentation
+  configuration, and integer-rounding contracts.
+- `TestVersionExecutable` builds ordinary and linker-injected executables and
+  verifies both version aliases with no Git on PATH, from a directory without
+  read permission. Version output precedes root access in the implementation.
+  The permission aspect of this evidence depends on the unprivileged account;
+  privileged accounts can bypass directory mode restrictions.
+- Independently built Linux amd64 and arm64 development/release executables and
+  test binaries with `CGO_ENABLED=0`; executable builds used `-trimpath`, and
+  injected builds used `-ldflags "-s -w -X main.version=v0.2.0"`. All builds passed.
+  The injection value is a test value, not evidence that a release tag exists.
+- On amd64, both version aliases emitted exact expected output (`dupfind dev`
+  or `dupfind v0.2.0` plus newline), status 0, and empty stderr with no Git on
+  PATH. The stripped executable passed help and default/`-b`/`--bytes` fixture
+  smoke checks. Arm64 execution was unavailable, as detailed below.
+- `go list -deps` with the `Standard` field listed only local `dupfind` as
+  non-standard; `go list -m all` listed only the local module. Source inspection
+  found no application network or external-helper invocation. The existing
+  network-isolated executable test passed.
+- The README report example matches SPEC 5.2 and `TestDefaultReportExample`.
+  Legacy byte golden output remains tested separately. The release task now
+  requires exact-tag injection and artifact/version verification; the release
+  procedure itself was not executed.
+
+The full suite required execution outside the tool sandbox because it blocked
+`setsockopt` in the existing Unix-socket fixture. The approved run passed as uid
+1000; no test was weakened or suppressed. Synthetic filesystem fixtures and
+build outputs stayed in temporary directories, outside the project source tree.
+
+### Added acceptance coverage
+
+| SPEC criterion | Evidence |
+| --- | --- |
+| 8.12: version reporting | Both aliases, exact output, standalone grammar, linker injection, helper-free execution, output/diagnostic failures |
+| 8.13: IEC formatting | All units and transitions, half-up ties, promotion thresholds, zero/trailing zeros, MaxUint64, and 10,000 deterministic comparisons against an independent rational oracle |
+| 8.14: byte compatibility | Retained v0.1 byte goldens, default golden, repeated byte aliases, placement errors, literal option-like directories, both-mode alias/exclusion/empty/incomplete/sparse output, and executable size-field checks |
+| 5.4/7.6: exact totals | Group and overall estimates stay exact; two 1530-byte quantities display individually as 1.49 KiB and together as 2.99 KiB; overflow remains an error before rendering |
+| 8.1–8.11: preserved behavior | Existing complete suite, including both-mode ordering/escaping and writer-failure tests; historical coverage matrix below remains applicable |
+
+Sparse-file verification again observed 1,048,576 logical bytes, zero allocated
+bytes for the sparse copy, and 1,048,576 allocated bytes for the dense copy.
+Default output showed `1 MiB` logical and `0 B` allocated for the sparse copy;
+byte output retained `1048576 bytes` and `0 bytes`. Filesystem allocation is
+observed, not assumed portable.
+
+### Skips and remaining limitations
+
+- `TestMultiDeviceAcceptance`: no designated disposable second-device root.
+  Synthetic device/inode coverage remains active.
+- `TestMountBoundaryAcceptance`: no provisioned disposable mounted fixture;
+  tests do not create mounts.
+- `TestDeviceEntryAcceptance`: no provisioned disposable device-node fixture;
+  ordinary tests do not create privileged device entries.
+- Arm64 binaries and tests compile, but this amd64 host returns `Exec format
+  error` for arm64 executables. Arm64 runtime safety and behavior remain unverified.
+- Go 1.24 was not separately exercised; verification used the newer host toolchain.
+
+The implemented behavior passes the available Linux amd64 checks. Release
+preparation remains a separate authorized operation against the exact release
+tag, with these platform and fixture limitations disclosed. No tags, release
+assets, remote changes, or releases were created by this assignment.
+
+## Historical v0.1 acceptance record
 
 The complete duplicate-reporting pipeline is implemented. No cleanup is performed.
 This record documents verification evidence and environment limits; SPEC.md remains
 the product source of truth.
 
-## Running and building
+### Running and building
 
 On Linux with Go 1.24 or newer:
 
@@ -20,7 +101,7 @@ Reports go to stdout; quoted diagnostics go to stderr. Scans are read-only apart
 from ordinary filesystem-managed atime updates. Recoverable byte counts are nominal
 estimates; hard links outside the discovered tree can exclude a file from them.
 
-## Verification performed
+### Verification performed
 
 The verification host is Linux amd64, uid 1000, running
 `go1.27.5-X:nodwarf5`. Permission fixtures ran without root privileges.
@@ -47,7 +128,7 @@ second-device test writes only beneath an explicitly designated disposable root.
 The Unix socket fixture needed execution outside the tool sandbox, which denied
 `setsockopt`; the approved run passed as uid 1000.
 
-## Acceptance coverage
+### Acceptance coverage
 
 | SPEC criterion | Evidence |
 | --- | --- |
@@ -68,7 +149,7 @@ for the sparse copy, and 1,048,576 allocated bytes for the dense copy. They form
 one duplicate group with savings based on the redundant copy's observed allocation.
 These values describe this filesystem, not a portable allocation assumption.
 
-## Skipped and outstanding environment checks
+### Skipped and outstanding environment checks
 
 - `TestMultiDeviceAcceptance`: no explicitly designated disposable second-device
   root. Synthetic tests verify equal inode numbers on different devices remain

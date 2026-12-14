@@ -30,7 +30,7 @@ func TestReportExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := writeReport(&out, r); err != nil {
+	if err := writeReport(&out, r, true); err != nil {
 		t.Fatal(err)
 	}
 	want := `Duplicate group 1 — 3 copies
@@ -61,7 +61,7 @@ func TestReportAliasesExternalAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := writeReport(&out, r); err != nil {
+	if err := writeReport(&out, r, true); err != nil {
 		t.Fatal(err)
 	}
 	want := `Duplicate group 1 — 3 copies
@@ -91,7 +91,7 @@ Scan incomplete; results cover successfully validated files only.
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := writeReport(&out, r); err != nil {
+	if err := writeReport(&out, r, true); err != nil {
 		t.Fatal(err)
 	}
 	if r.logical != 7 || r.allocated != 2048 || strings.Count(out.String(), "[external or unobserved hard links; excluded from estimates]") != 2 || !strings.Contains(out.String(), `File: "/a" [retain] [external`) {
@@ -100,61 +100,76 @@ Scan incomplete; results cover successfully validated files only.
 }
 
 func TestReportEmptyAndExcluded(t *testing.T) {
-	f := reportFile(1, 1, 1, "/b")
-	f.excluded = true
-	for _, groups := range [][][]*fileRecord{nil, {{reportFile(1, 1, 1, "/a"), f}}} {
-		for _, incomplete := range []bool{false, true} {
-			r, err := buildReport(groups, incomplete)
-			if err != nil {
-				t.Fatal(err)
+	for _, byteMode := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bytes=%v", byteMode), func(t *testing.T) {
+
+			f := reportFile(1, 1, 1, "/b")
+			f.excluded = true
+			for _, groups := range [][][]*fileRecord{nil, {{reportFile(1, 1, 1, "/a"), f}}} {
+				for _, incomplete := range []bool{false, true} {
+					r, err := buildReport(groups, incomplete)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var out bytes.Buffer
+					if err := writeReport(&out, r, byteMode); err != nil {
+						t.Fatal(err)
+					}
+					ending := "Scan complete.\n"
+					if incomplete {
+						ending = "Scan incomplete; results cover successfully validated files only.\n"
+					}
+					want := "No duplicate files found.\nTotal potentially recoverable: logical 0 bytes; allocated 0 bytes\n" + reportCaveat + ending
+					if !byteMode {
+						want = strings.ReplaceAll(want, "0 bytes", "0 B")
+					}
+					if out.String() != want {
+						t.Fatalf("%q", out.String())
+					}
+				}
 			}
-			var out bytes.Buffer
-			if err := writeReport(&out, r); err != nil {
-				t.Fatal(err)
-			}
-			ending := "Scan complete.\n"
-			if incomplete {
-				ending = "Scan incomplete; results cover successfully validated files only.\n"
-			}
-			want := "No duplicate files found.\nTotal potentially recoverable: logical 0 bytes; allocated 0 bytes\n" + reportCaveat + ending
-			if out.String() != want {
-				t.Fatalf("%q", out.String())
-			}
-		}
+
+		})
 	}
 }
 
 func TestReportOrderingAndQuotedPaths(t *testing.T) {
-	groups := [][]*fileRecord{
-		{reportFile(1, 0, 2, "/z", "/a\n\"\\\xff"), reportFile(1, 0, 1, "/b")},
-		{reportFile(2, 512, 1, "/d"), reportFile(2, 1024, 1, "/c")},
-	}
-	random := rand.New(rand.NewSource(42))
-	var baseline string
-	for iteration := 0; iteration < 30; iteration++ {
-		random.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
-		for _, g := range groups {
-			random.Shuffle(len(g), func(i, j int) { g[i], g[j] = g[j], g[i] })
-			for _, f := range g {
-				random.Shuffle(len(f.aliases), func(i, j int) { f.aliases[i], f.aliases[j] = f.aliases[j], f.aliases[i] })
+	for _, byteMode := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bytes=%v", byteMode), func(t *testing.T) {
+
+			groups := [][]*fileRecord{
+				{reportFile(1, 0, 2, "/z", "/a\n\"\\\xff"), reportFile(1, 0, 1, "/b")},
+				{reportFile(2, 512, 1, "/d"), reportFile(2, 1024, 1, "/c")},
 			}
-		}
-		r, err := buildReport(groups, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out bytes.Buffer
-		if err := writeReport(&out, r); err != nil {
-			t.Fatal(err)
-		}
-		if iteration == 0 {
-			baseline = out.String()
-		} else if out.String() != baseline {
-			t.Fatal("nondeterministic report")
-		}
-	}
-	if !strings.Contains(baseline, `File: "/a\n\"\\\xff" [retain]`) || !strings.Contains(baseline, "Duplicate group 2 — 2 copies") {
-		t.Fatal(baseline)
+			random := rand.New(rand.NewSource(42))
+			var baseline string
+			for iteration := 0; iteration < 30; iteration++ {
+				random.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
+				for _, g := range groups {
+					random.Shuffle(len(g), func(i, j int) { g[i], g[j] = g[j], g[i] })
+					for _, f := range g {
+						random.Shuffle(len(f.aliases), func(i, j int) { f.aliases[i], f.aliases[j] = f.aliases[j], f.aliases[i] })
+					}
+				}
+				r, err := buildReport(groups, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out bytes.Buffer
+				if err := writeReport(&out, r, byteMode); err != nil {
+					t.Fatal(err)
+				}
+				if iteration == 0 {
+					baseline = out.String()
+				} else if out.String() != baseline {
+					t.Fatal("nondeterministic report")
+				}
+			}
+			if !strings.Contains(baseline, `File: "/a\n\"\\\xff" [retain]`) || !strings.Contains(baseline, "Duplicate group 2 — 2 copies") {
+				t.Fatal(baseline)
+			}
+
+		})
 	}
 }
 
@@ -193,17 +208,23 @@ type shortWriter struct{}
 func (shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
 
 func TestReportWriteFailures(t *testing.T) {
-	for _, w := range []io.Writer{failingWriter{}, shortWriter{}} {
-		if err := writeReport(w, report{}); err == nil {
-			t.Fatal("lost output failure")
-		}
-		// Force a write before final Flush as well as an empty-report flush failure.
-		r, err := buildReport([][]*fileRecord{{reportFile(1, 0, 1, "/"+strings.Repeat("a", 8192)), reportFile(1, 0, 1, "/b")}}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := writeReport(w, r); err == nil {
-			t.Fatal("lost mid-report failure")
-		}
+	for _, byteMode := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bytes=%v", byteMode), func(t *testing.T) {
+
+			for _, w := range []io.Writer{failingWriter{}, shortWriter{}} {
+				if err := writeReport(w, report{}, byteMode); err == nil {
+					t.Fatal("lost output failure")
+				}
+				// Force a write before final Flush as well as an empty-report flush failure.
+				r, err := buildReport([][]*fileRecord{{reportFile(1, 0, 1, "/"+strings.Repeat("a", 8192)), reportFile(1, 0, 1, "/b")}}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeReport(w, r, byteMode); err == nil {
+					t.Fatal("lost mid-report failure")
+				}
+			}
+
+		})
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -140,6 +141,29 @@ func TestExecutableAcceptance(t *testing.T) {
 			}
 		}
 	})
+	t.Run("presentation-modes", func(t *testing.T) {
+		base := t.TempDir()
+		for _, name := range []string{"a", "b"} {
+			if err := os.WriteFile(filepath.Join(base, name), []byte("x"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		metadata, err := metadataAt(mustRoot(t, base), "b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, prefix := range [][]string{nil, {"-b"}, {"--bytes"}, {"-b", "--bytes", "--"}} {
+			args := append(append([]string{}, prefix...), base)
+			status, out, diagnostic := runExecutable(t, binary, args...)
+			logical, allocated := "1 B", rationalSize(metadata.allocated)
+			if len(prefix) > 0 {
+				logical, allocated = "1 bytes", fmt.Sprintf("%d bytes", metadata.allocated)
+			}
+			if status != 0 || diagnostic != "" || strings.Count(out, "Logical: "+logical+"; allocated: "+allocated) != 2 || strings.Count(out, "recoverable: logical "+logical+"; allocated "+allocated) != 2 {
+				t.Fatalf("%q: status=%d stdout=%q stderr=%q", args, status, out, diagnostic)
+			}
+		}
+	})
 	t.Run("read-only-repeatable-special-files", func(t *testing.T) {
 		base := t.TempDir()
 		if err := os.Mkdir(filepath.Join(base, "nested"), 0700); err != nil {
@@ -234,7 +258,7 @@ func TestExecutableAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := snapshotFixture(t, base)
-		status, out, diagnostic := runExecutable(t, binary, root)
+		status, out, diagnostic := runExecutable(t, binary, "--bytes", root)
 		if status != 0 || diagnostic != "" || !strings.Contains(out, "— 3 copies") || strings.Count(out, "[external or unobserved hard links; excluded from estimates]") != 1 || !strings.Contains(out, "Total potentially recoverable: logical 4 bytes;") {
 			t.Fatalf("%d %q %q", status, out, diagnostic)
 		}
@@ -299,6 +323,19 @@ func TestSparseAllocationAcceptance(t *testing.T) {
 	r, err := collectReport(root, absolute, func(e error) error { t.Error(e); return nil })
 	if err != nil || r.incomplete || len(r.groups) != 1 || len(r.groups[0].files) != 2 || r.logical != size || r.allocated != sparseMeta.allocated {
 		t.Fatalf("report=%+v err=%v", r, err)
+	}
+	for _, byteMode := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := writeReport(&out, r, byteMode); err != nil {
+			t.Fatal(err)
+		}
+		logical, allocated := "1 MiB", rationalSize(sparseMeta.allocated)
+		if byteMode {
+			logical, allocated = "1048576 bytes", fmt.Sprintf("%d bytes", sparseMeta.allocated)
+		}
+		if !strings.Contains(out.String(), "Logical: "+logical+"; allocated: "+allocated) || strings.Count(out.String(), "recoverable: logical "+logical+"; allocated "+allocated) != 2 {
+			t.Fatal(out.String())
+		}
 	}
 	t.Logf("logical=%d sparse allocation=%d dense allocation=%d", size, sparseMeta.allocated, denseMeta.allocated)
 	t.Run("different-allocation", func(t *testing.T) {
